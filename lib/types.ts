@@ -1,0 +1,130 @@
+export interface SlowQuery {
+  database_name: string;
+  avg_elapsed_ms: number;
+  avg_cpu_ms: number;
+  avg_logical_reads: number;
+  execution_count: number;
+  total_elapsed_ms: number;
+  last_execution_time: string | null;
+  query_text: string;
+}
+
+export interface MissingIndex {
+  database_name: string;
+  table_name: string;
+  improvement_score: number;
+  avg_impact_pct: number;
+  user_seeks: number;
+  user_scans: number;
+  equality_columns: string;
+  inequality_columns: string;
+  included_columns: string;
+  suggested_ddl: string;
+}
+
+export interface UnusedIndex {
+  database_name: string;
+  table_name: string;
+  index_name: string;
+  type_desc: string;
+  user_seeks: number;
+  user_scans: number;
+  user_lookups: number;
+  user_updates: number;
+  index_size_mb: number;
+}
+
+export interface TableSpaceRow {
+  table_name: string;
+  row_count: number;
+  total_mb: number;
+  used_mb: number;
+  data_mb: number;
+}
+
+export interface DbSize {
+  database_name: string;
+  total_size_mb: number;
+  data_size_mb: number;
+  log_size_mb: number;
+}
+
+export interface ConnectionRow {
+  session_id: number;
+  database_name: string;
+  status: string;
+  login_name: string;
+  host_name: string;
+  program_name: string;
+  cpu_time: number;
+  memory_kb: number;
+  elapsed_sec: number;
+  wait_type: string;
+  blocking_session_id: number;
+  current_query: string;
+}
+
+export interface IntegrityRow {
+  database_name: string;
+  state_desc: string;
+  recovery_model: string;
+  suspect_pages: number;
+  page_verify: string;
+  status: string;
+}
+
+export interface LiveSession {
+  session_id: number;
+  database_name: string;
+  status: string;
+  login_name: string;
+  host_name: string;
+  program_name: string;
+  cpu_time: number;
+  elapsed_sec: number;
+  wait_type: string;
+  wait_sec: number;
+  blocking_session_id: number;
+  current_query: string;
+  blocker_query: string;
+  blocker_login: string;
+  blocker_host: string;
+  blocker_database: string;
+}
+
+export interface ScanResult {
+  slow_queries: SlowQuery[];
+  missing_indexes: MissingIndex[];
+  unused_indexes: UnusedIndex[];
+  table_space: Record<string, TableSpaceRow[]>;
+  db_sizes: DbSize[];
+  connections: ConnectionRow[];
+  integrity: IntegrityRow[];
+  scanned_at: string;
+  errors: string[];
+  from_cache: boolean;
+  in_progress?: boolean;
+}
+
+export interface ScanSummary {
+  id: number;
+  scanned_at: string;
+  label: string;
+  server: string;
+}
+
+export interface ConnFormValues {
+  server: string;
+  user: string;
+  password: string;
+}
+
+export type TabKey =
+  | "slow"
+  | "missing"
+  | "unused"
+  | "space"
+  | "conns"
+  | "live"
+  | "integrity"
+  | "history";
