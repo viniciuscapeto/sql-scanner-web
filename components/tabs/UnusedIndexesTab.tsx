@@ -41,6 +41,7 @@ export default function UnusedIndexesTab({ rows }: { rows: UnusedIndex[] }) {
   if (mediumRisk.length > 0) {
     items.push({
       icon: AlertTriangle,
+      tone: "warn",
       text: (
         <>
           <strong>Avaliar com cuidado ({mediumRisk.length}):</strong> entre 1.000 e 10.000 updates — índices que custam
@@ -53,6 +54,7 @@ export default function UnusedIndexesTab({ rows }: { rows: UnusedIndex[] }) {
   if (highUpdate.length > 0) {
     items.push({
       icon: XCircle,
+      tone: "critical",
       text: (
         <>
           <strong>Não remover agora ({highUpdate.length}):</strong> acima de 10.000 updates — atualizados com
@@ -126,8 +128,8 @@ export default function UnusedIndexesTab({ rows }: { rows: UnusedIndex[] }) {
         }
         items={items}
       />
-      <div className="mb-3.5 flex items-center gap-2 text-[15px] font-semibold">
-        Índices não usados{" "}
+      <div className="mb-3.5 flex items-center gap-2">
+        <span className="font-display text-lg font-bold uppercase tracking-wide">Índices não usados</span>
         <span className="text-[11px] font-normal text-muted">
           0 seeks + scans + lookups desde o último restart — clique nas colunas para ordenar
         </span>

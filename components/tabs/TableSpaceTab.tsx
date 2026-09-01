@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertCircle, Archive, Package, Trash2, AlertTriangle, ChevronDown, ChevronUp, Lightbulb } from "lucide-react";
+import { AlertCircle, Archive, Package, Trash2, AlertTriangle, ChevronDown, Lightbulb } from "lucide-react";
 import DataTable, { type Column } from "@/components/DataTable";
 import SuggestionPanel, { type SuggestionItem } from "@/components/SuggestionPanel";
 import type { DbSize, TableSpaceRow } from "@/lib/types";
@@ -18,7 +18,8 @@ export default function TableSpaceTab({
   dbSizes: DbSize[];
   tableSpace: Record<string, TableSpaceRow[]>;
 }) {
-  const [openDb, setOpenDb] = useState<string | null>(Object.keys(tableSpace)[0] ?? null);
+  // Nenhum banco aberto por padrão — só expande quando a pessoa clica.
+  const [openDb, setOpenDb] = useState<string | null>(null);
 
   const maxMb = Math.max(...dbSizes.map((r) => r.total_size_mb), 1);
   const logHeavy = dbSizes.filter((r) => (r.log_size_mb || 0) > (r.data_size_mb || 0));
@@ -27,6 +28,7 @@ export default function TableSpaceTab({
   const items: SuggestionItem[] = [
     {
       icon: AlertCircle,
+      tone: logHeavy.length > 0 ? "critical" : "info",
       text: (
         <>
           <strong>
@@ -47,6 +49,8 @@ export default function TableSpaceTab({
     },
     {
       icon: Archive,
+      // "Nunca faça shrink do .mdf" — é a dica que evita estrago, não pode passar batido.
+      tone: "warn",
       text: (
         <>
           <strong>Shrink de log:</strong> após backup de log, execute <code>DBCC SHRINKFILE</code> para recuperar
@@ -77,6 +81,7 @@ export default function TableSpaceTab({
   if (bigDbs.length > 0) {
     items.push({
       icon: AlertTriangle,
+      tone: "warn",
       text: (
         <>
           <strong>Bancos acima de 10 GB ({bigDbs.map((r) => `${r.database_name} ${fmt(r.total_size_mb)}`).join(", ")}
@@ -129,8 +134,8 @@ export default function TableSpaceTab({
       />
 
       <div>
-        <div className="mb-3 flex items-center gap-2 text-[15px] font-semibold">
-          Tamanho por banco
+        <div className="mb-3 flex items-center gap-2">
+          <span className="font-display text-lg font-bold uppercase tracking-wide">Tamanho por banco</span>
           <span className="text-[11px] font-normal text-muted">
             <span style={{ color: "var(--color-accent)" }}>■</span> dados&nbsp;&nbsp;
             <span style={{ color: "var(--color-accent2)" }}>■</span> log
@@ -162,11 +167,13 @@ export default function TableSpaceTab({
       </div>
 
       <div>
-        <div className="mb-3 flex items-center gap-2 text-[15px] font-semibold">
-          Top tabelas por banco{" "}
+        <div className="mb-3 flex items-center gap-2">
+          <span className="font-display text-lg font-bold uppercase tracking-wide">Top tabelas por banco</span>{" "}
           <span className="text-[11px] font-normal text-muted">clique no banco para expandir</span>
         </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {/* items-start: sem isso, o grid estica o card fechado até a altura do vizinho aberto
+            na mesma linha — parecia um segundo dropdown abrindo "em branco" ao lado. */}
+        <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
           {dbs.length === 0 && <p className="text-sm text-muted">Nenhum banco varrido.</p>}
           {dbs.map((db) => {
             const totalMb = tableSpace[db].reduce((s, t) => s + (t.total_mb || 0), 0);
@@ -183,19 +190,36 @@ export default function TableSpaceTab({
                     <span>
                       {tableSpace[db].length} tabelas · {fmt(totalMb)}
                     </span>
-                    {openDb === db ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                  </div>
-                </button>
-                {openDb === db && (
-                  <div className="border-t border-border p-2">
-                    <DataTable
-                      columns={tableColumns}
-                      rows={tableSpace[db]}
-                      rowKey={(r) => r.table_name}
-                      defaultSortKey="total_mb"
+                    <ChevronDown
+                      size={14}
+                      className={`transition-transform duration-200 ${openDb === db ? "rotate-180" : ""}`}
                     />
                   </div>
-                )}
+                </button>
+                {/* Grid com uma linha de 0fr→1fr anima a altura sem JS medindo nada — e
+                    funciona mesmo com o conteúdo só entrando no DOM quando abre: o React
+                    já commitou a tabela antes do navegador pintar o próximo frame, então a
+                    transição enxerga a altura real dos dois lados. Isso mantém cada
+                    <DataTable> desmontada enquanto fechada — só a que está aberta existe no
+                    DOM, senão a aba inteira renderiza a tabela de todo banco de uma vez. */}
+                <div
+                  className={`grid transition-[grid-template-rows] duration-200 ease-out ${
+                    openDb === db ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+                  }`}
+                >
+                  <div className="overflow-hidden">
+                    {openDb === db && (
+                      <div className="border-t border-border p-2">
+                        <DataTable
+                          columns={tableColumns}
+                          rows={tableSpace[db]}
+                          rowKey={(r) => r.table_name}
+                          defaultSortKey="total_mb"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
             );
           })}

@@ -82,8 +82,8 @@ export default function ConnectionsTab({
 
   return (
     <div>
-      <div className="mb-3.5 flex items-center gap-2 text-[15px] font-semibold">
-        Sessões ativas{" "}
+      <div className="mb-3.5 flex items-center gap-2">
+        <span className="font-display text-lg font-bold uppercase tracking-wide">Sessões ativas</span>{" "}
         <span className="text-[11px] font-normal text-muted">
           {blockedCount > 0 ? (
             <span className="inline-flex items-center gap-1 text-critical">
@@ -99,7 +99,9 @@ export default function ConnectionsTab({
         columns={columns}
         rows={rows}
         rowKey={(r, i) => `${r.session_id}-${i}`}
-        defaultSortKey="cpu_time"
+        // "Bloqueado por" primeiro: sessões travadas (valor > 0) sobem pro topo assim que a
+        // varredura carrega, sem precisar clicar em nada pra achar quem está bloqueado agora.
+        defaultSortKey="blocking_session_id"
         emptyMessage="Nenhuma conexão de usuário ativa."
         rowClassName={(r) => (r.blocking_session_id > 0 ? "bg-critical/10" : "")}
       />

@@ -1,9 +1,20 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ClipboardList } from "lucide-react";
+import {
+  ClipboardList,
+  Lightbulb,
+  Zap,
+  AlertTriangle,
+  XCircle,
+  Layers,
+  PenLine,
+  Clock,
+  ShieldCheck,
+} from "lucide-react";
 import DataTable, { type Column } from "@/components/DataTable";
 import Badge from "@/components/Badge";
+import SuggestionPanel, { type SuggestionItem } from "@/components/SuggestionPanel";
 import type { MissingIndex } from "@/lib/types";
 
 function severity(score: number): "red" | "warn" | "ok" {
@@ -19,6 +30,112 @@ export default function MissingIndexesTab({
   rows: MissingIndex[];
   onShowQuery: (title: ReactNode, text: string) => void;
 }) {
+  // Mesmos cortes de `severity()`, pra dica e cor do badge na tabela contarem a mesma história.
+  const highGain = rows.filter((r) => r.improvement_score > 100000);
+  const mediumGain = rows.filter((r) => r.improvement_score > 10000 && r.improvement_score <= 100000);
+  const lowGain = rows.filter((r) => r.improvement_score <= 10000);
+  const topScore = rows.reduce((m, r) => Math.max(m, r.improvement_score), 0);
+
+  // Tabelas com mais de uma sugestão: candidatas a virar um índice só, não vários.
+  const tablesWithOverlap = new Set(
+    Object.entries(
+      rows.reduce<Record<string, number>>((acc, r) => {
+        const key = `${r.database_name}.${r.table_name}`;
+        acc[key] = (acc[key] ?? 0) + 1;
+        return acc;
+      }, {})
+    )
+      .filter(([, count]) => count > 1)
+      .map(([key]) => key)
+  );
+
+  const items: SuggestionItem[] = [];
+  if (highGain.length > 0) {
+    items.push({
+      icon: Zap,
+      tone: "critical",
+      text: (
+        <>
+          <strong>Criar primeiro ({highGain.length}):</strong> score acima de 100.000. O score é{" "}
+          <code>custo médio da query × impacto % × (seeks + scans)</code>, ou seja, já pondera o quanto dói, o quanto
+          melhora e com que frequência acontece. Esses são os que devolvem mais leitura evitada por índice criado —
+          espere queda em <strong>logical reads</strong> e CPU nas queries que batem nessas tabelas.
+        </>
+      ),
+    });
+  }
+  if (mediumGain.length > 0) {
+    items.push({
+      icon: AlertTriangle,
+      tone: "warn",
+      text: (
+        <>
+          <strong>Avaliar ({mediumGain.length}):</strong> score entre 10.000 e 100.000 — ganho real, mas compare com o
+          custo de escrita. Se a tabela recebe muito INSERT/UPDATE, o índice novo desacelera toda gravação; confira a
+          coluna <strong>Updates</strong> na aba de índices não usados antes de decidir.
+        </>
+      ),
+    });
+  }
+  if (lowGain.length > 0) {
+    items.push({
+      icon: XCircle,
+      text: (
+        <>
+          <strong>Baixa prioridade ({lowGain.length}):</strong> score até 10.000 — normalmente o custo de manutenção
+          supera o ganho. Deixe para depois de resolver os de cima e só revisite se a query correspondente virar
+          problema real.
+        </>
+      ),
+    });
+  }
+  if (tablesWithOverlap.size > 0) {
+    items.push({
+      icon: Layers,
+      tone: "warn",
+      text: (
+        <>
+          <strong>Consolide antes de criar ({tablesWithOverlap.size} tabela(s) com sugestões repetidas):</strong> as
+          DMVs sugerem um índice por padrão de query, então a mesma tabela aparece várias vezes com colunas parecidas.
+          Junte num índice só: colunas de igualdade primeiro (a mais seletiva na frente), depois as de desigualdade, e
+          o resto como <code>INCLUDE</code>. Criar as sugestões uma a uma gera índices redundantes.
+        </>
+      ),
+    });
+  }
+  items.push({
+    icon: PenLine,
+    tone: "warn",
+    text: (
+      <>
+        <strong>O DDL sugerido é rascunho, não receita:</strong> o SQL Server monta esse comando sem olhar os índices
+        que já existem, não escolhe a melhor ordem das colunas-chave, nunca propõe índice filtrado e gera um nome
+        genérico. Compare com <code>sys.indexes</code> da tabela e renomeie para o padrão da casa antes de aplicar.
+      </>
+    ),
+  });
+  items.push({
+    icon: Clock,
+    text: (
+      <>
+        <strong>Atenção ao tempo de restart:</strong> essa lista acumula desde o último restart do SQL Server e o
+        próprio cache do otimizador. Servidor reiniciado há pouco subestima o score — rode a varredura de novo depois
+        de alguns dias de uso normal antes de tirar conclusão.
+      </>
+    ),
+  });
+  items.push({
+    icon: ShieldCheck,
+    text: (
+      <>
+        <strong>Boa prática:</strong> teste em homologação e crie com{" "}
+        <code>CREATE INDEX ... WITH (ONLINE = ON)</code> (Enterprise) para não travar a tabela em produção. Depois
+        confirme o ganho comparando o plano de execução antes e depois — e volte aqui: o índice criado deve sumir
+        desta lista na próxima varredura.
+      </>
+    ),
+  });
+
   const columns: Column<MissingIndex>[] = [
     { key: "database_name", header: "Banco", render: (r) => <Badge color="blue">{r.database_name}</Badge> },
     { key: "table_name", header: "Tabela", render: (r) => r.table_name || "-" },
@@ -88,8 +205,17 @@ export default function MissingIndexesTab({
 
   return (
     <div>
-      <div className="mb-3.5 flex items-center gap-2 text-[15px] font-semibold">
-        Índices ausentes{" "}
+      <SuggestionPanel
+        title={
+          <>
+            <Lightbulb size={15} /> Análise de índices ausentes — {rows.length} sugestão(ões) · maior score{" "}
+            {Math.round(topScore).toLocaleString("pt-BR")}
+          </>
+        }
+        items={items}
+      />
+      <div className="mb-3.5 flex items-center gap-2">
+        <span className="font-display text-lg font-bold uppercase tracking-wide">Índices ausentes</span>
         <span className="text-[11px] font-normal text-muted">
           detectados pelo otimizador desde o último restart — clique nas colunas para ordenar, arraste a borda para redimensionar
         </span>

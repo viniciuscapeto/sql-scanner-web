@@ -13,6 +13,8 @@ export default function IntegrityTab({ rows }: { rows: IntegrityRow[] }) {
   const items: SuggestionItem[] = [
     {
       icon: Info,
+      // Sem banco com problema, a explicação do erro é só contexto — não pinta de vermelho.
+      tone: hasIssues ? "critical" : "info",
       text: (
         <>
           <strong>O erro &quot;0xe0008443 - SQL Database consistency checks have failed&quot;</strong> no Veritas
@@ -24,6 +26,8 @@ export default function IntegrityTab({ rows }: { rows: IntegrityRow[] }) {
     },
     {
       icon: Wrench,
+      // O REPAIR_ALLOW_DATA_LOSS pode destruir dados — merece destaque mesmo sem problema aberto.
+      tone: "warn",
       text: (
         <>
           <strong>O que fazer em bancos com problema:</strong> execute{" "}
@@ -102,12 +106,20 @@ export default function IntegrityTab({ rows }: { rows: IntegrityRow[] }) {
           </>
         }
         titleColor={hasIssues ? "var(--color-critical)" : "var(--color-ok)"}
-        bg={hasIssues ? "rgba(247,95,95,.07)" : "rgba(61,214,140,.07)"}
-        border={hasIssues ? "rgba(247,95,95,.25)" : "rgba(61,214,140,.2)"}
+        bg={
+          hasIssues
+            ? "color-mix(in oklab, var(--color-critical) 8%, transparent)"
+            : "color-mix(in oklab, var(--color-ok) 8%, transparent)"
+        }
+        border={
+          hasIssues
+            ? "color-mix(in oklab, var(--color-critical) 28%, transparent)"
+            : "color-mix(in oklab, var(--color-ok) 25%, transparent)"
+        }
         items={items}
       />
 
-      <div className="mb-3.5 text-[15px] font-semibold">Status de integridade por banco</div>
+      <div className="mb-3.5 font-display text-lg font-bold uppercase tracking-wide">Status de integridade por banco</div>
       <DataTable
         columns={columns}
         rows={rows}
@@ -119,7 +131,7 @@ export default function IntegrityTab({ rows }: { rows: IntegrityRow[] }) {
 
       {hasIssues && (
         <div className="mt-4 rounded-lg border border-critical/20 bg-critical/[.07] p-4">
-          <div className="mb-2.5 flex items-center gap-1.5 text-[13px] font-semibold text-critical">
+          <div className="mb-2.5 flex items-center gap-1.5 font-display text-sm font-bold uppercase tracking-wide text-critical">
             <AlertCircle size={15} /> Comandos de diagnóstico para bancos com problema
           </div>
           {issues.map((r) => (

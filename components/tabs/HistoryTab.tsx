@@ -164,7 +164,7 @@ export default function HistoryTab({
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-1.5 text-[15px] font-semibold">
+        <div className="flex items-center gap-1.5 font-display text-lg font-bold uppercase tracking-wide">
           <ClipboardList size={16} /> Histórico de Varreduras
         </div>
         <button
@@ -175,9 +175,10 @@ export default function HistoryTab({
         </button>
       </div>
 
-      <div className="rounded-[10px] border border-border bg-panel-2 p-4">
-        <div className="mb-3.5 flex items-center gap-2 text-[15px] font-semibold">
-          <TrendingUp size={16} /> Evolução do dia{" "}
+      <div className="rounded-[var(--radius-card)] border border-border bg-panel-2 p-4">
+        <div className="mb-3.5 flex items-center gap-2">
+          <TrendingUp size={16} />
+          <span className="font-display text-lg font-bold uppercase tracking-wide">Evolução do dia</span>{" "}
           <span className="text-[11px] font-normal text-muted">queries lentas · índices ausentes</span>
         </div>
         <HistoryChart points={chartPoints} theme={theme} />
@@ -185,14 +186,15 @@ export default function HistoryTab({
 
       <div>
         <div className="mb-2 flex items-center justify-between">
-          <h3 className="flex items-center gap-2 text-[15px] font-semibold">
-            <Scale size={16} /> Comparar duas varreduras{" "}
+          <h3 className="flex items-center gap-2">
+            <Scale size={16} />
+            <span className="font-display text-lg font-bold uppercase tracking-wide">Comparar duas varreduras</span>{" "}
             <span className="text-[11px] font-normal text-muted">selecione duas na lista abaixo</span>
           </h3>
           {compareIds.length === 2 && (
             <button
               onClick={compareScans}
-              className="rounded-md bg-gradient-to-br from-accent to-accent2 px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+              className="rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
             >
               Comparar selecionadas
             </button>

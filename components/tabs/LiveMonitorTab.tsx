@@ -87,8 +87,9 @@ export default function LiveMonitorTab({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="mb-1 flex items-center gap-2 text-[15px] font-semibold">
-            <Zap size={16} /> Monitor Ao Vivo
+          <div className="mb-1 flex items-center gap-2">
+            <Zap size={16} />
+            <span className="font-display text-lg font-bold uppercase tracking-wide">Monitor Ao Vivo</span>
             <span className={`text-xs font-normal ${running ? "text-ok" : "text-muted"}`}>
               ● {running ? "ao vivo" : "parado"}
             </span>
@@ -98,7 +99,7 @@ export default function LiveMonitorTab({
         <button
           onClick={() => setRunning((r) => !r)}
           className={`flex items-center gap-1.5 rounded-md px-4 py-2 text-sm font-semibold ${
-            running ? "border border-border bg-panel-2 text-fg" : "bg-gradient-to-br from-accent to-accent2 text-white"
+            running ? "border border-border bg-panel-2 text-fg" : "bg-accent text-white"
           }`}
         >
           {running ? (
@@ -127,12 +128,12 @@ export default function LiveMonitorTab({
 
       {running && (
         <div className="grid grid-cols-2 gap-4">
-          <div className="rounded-[10px] border border-border bg-panel-2 p-4">
-            <div className="text-2xl font-bold text-accent">{sessions.length}</div>
+          <div className="rounded-[var(--radius-card)] border border-border bg-panel-2 p-4">
+            <div className="font-display text-2xl font-bold tabular-nums text-accent">{sessions.length}</div>
             <div className="mt-1 text-[11px] uppercase tracking-wide text-muted">Sessões ativas</div>
           </div>
-          <div className="rounded-[10px] border border-border bg-panel-2 p-4">
-            <div className="text-2xl font-bold text-critical">{blockedCount}</div>
+          <div className="rounded-[var(--radius-card)] border border-border bg-panel-2 p-4">
+            <div className="font-display text-2xl font-bold tabular-nums text-critical">{blockedCount}</div>
             <div className="mt-1 text-[11px] uppercase tracking-wide text-muted">Bloqueadas agora</div>
           </div>
         </div>
@@ -142,7 +143,7 @@ export default function LiveMonitorTab({
         <div>
           {blocked.length > 0 ? (
             <>
-              <div className="mb-2 flex items-center gap-1.5 text-[15px] font-semibold text-critical">
+              <div className="mb-2 flex items-center gap-1.5 font-display text-lg font-bold uppercase tracking-wide text-critical">
                 <AlertCircle size={16} /> Bloqueios ativos
               </div>
               <div className="flex flex-col gap-2.5">
@@ -210,7 +211,7 @@ export default function LiveMonitorTab({
       )}
 
       <div>
-        <div className="mb-2 text-[15px] font-semibold">Todas as sessões ativas</div>
+        <div className="mb-2 font-display text-lg font-bold uppercase tracking-wide">Todas as sessões ativas</div>
         {!running ? (
           <p className="flex items-center gap-1 text-sm text-muted">
             Clique em <Play size={13} className="inline" /> Iniciar para começar o monitoramento.

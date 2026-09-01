@@ -90,8 +90,9 @@ export default function SlowQueriesTab({
 
   return (
     <div>
-      <div className="mb-3.5 flex items-center gap-2 text-[15px] font-semibold">
-        Queries com maior custo <span className="text-[11px] font-normal text-muted">clique nas colunas para ordenar</span>
+      <div className="mb-3.5 flex items-center gap-2">
+        <span className="font-display text-lg font-bold uppercase tracking-wide">Queries com maior custo</span>
+        <span className="text-[11px] font-normal text-muted">clique nas colunas para ordenar</span>
       </div>
       <SlowWatchBanner matches={slowMatches} />
       <DataTable

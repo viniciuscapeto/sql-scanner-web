@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import {
+  LayoutGrid,
   Turtle,
   Search,
   Trash2,
@@ -16,11 +17,11 @@ import {
   Hourglass,
 } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
-import SummaryBar from "@/components/SummaryBar";
-import TabBar, { type TabDef } from "@/components/TabBar";
+import Spine, { type TabDef } from "@/components/Spine";
 import Modal from "@/components/Modal";
 import ToastStack from "@/components/ToastStack";
 import ThemeToggle from "@/components/ThemeToggle";
+import OverviewTab from "@/components/tabs/OverviewTab";
 import SlowQueriesTab from "@/components/tabs/SlowQueriesTab";
 import MissingIndexesTab from "@/components/tabs/MissingIndexesTab";
 import UnusedIndexesTab from "@/components/tabs/UnusedIndexesTab";
@@ -31,11 +32,13 @@ import LiveMonitorTab from "@/components/tabs/LiveMonitorTab";
 import HistoryTab from "@/components/tabs/HistoryTab";
 import { useToast } from "@/hooks/useToast";
 import { useSlowQueryWatch } from "@/hooks/useSlowQueryWatch";
+import { useSidebar } from "@/hooks/useSidebar";
 import { useTheme } from "@/hooks/useTheme";
 import type { ConnFormValues, ScanResult, TabKey } from "@/lib/types";
 
 const DEFAULT_CONN: ConnFormValues = {
-  server: "",
+  // Instância usada no dia a dia — vem preenchida pra não digitar a cada abertura.
+  server: "172.16.5.150\\prdb01",
   user: "",
   password: "",
 };
@@ -47,10 +50,11 @@ export default function Home() {
   const [connecting, setConnecting] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [result, setResult] = useState<ScanResult | null>(null);
-  const [activeTab, setActiveTab] = useState<TabKey>("slow");
+  const [activeTab, setActiveTab] = useState<TabKey>("overview");
   const [modal, setModal] = useState<{ title: ReactNode; content: string } | null>(null);
 
   const { toasts, showToast } = useToast();
+  const { sidebarOpen, toggleSidebar } = useSidebar();
   const slowMatches = useSlowQueryWatch(conn, result?.slow_queries ?? [], !!result);
   const { theme, toggleTheme } = useTheme();
 
@@ -108,7 +112,7 @@ export default function Home() {
         return;
       }
       setResult(data);
-      setActiveTab("slow");
+      setActiveTab("overview");
       if (data.errors?.length) {
         showToast(`Varredura concluída com ${data.errors.length} erro(s).`, true, AlertTriangle);
       } else {
@@ -141,6 +145,7 @@ export default function Home() {
   }
 
   const tabs: TabDef[] = [
+    { key: "overview", label: "Visão Geral", icon: LayoutGrid },
     { key: "slow", label: "Queries Lentas", icon: Turtle, count: result?.slow_queries.length, alert: true },
     { key: "missing", label: "Índices Ausentes", icon: Search, count: result?.missing_indexes.length, alert: true },
     { key: "unused", label: "Índices Não Usados", icon: Trash2, count: result?.unused_indexes.length },
@@ -161,62 +166,88 @@ export default function Home() {
     <div className="flex h-screen flex-col bg-bg text-fg">
       <header className="flex items-center gap-3 border-b border-border bg-panel px-4 py-3">
         <span className="font-mono text-sm text-ok">●</span>
-        <h1 className="text-sm font-semibold tracking-wide">SQL Server Performance Scanner</h1>
-        <span className="ml-auto font-mono text-xs text-muted">
+        <h1 className="min-w-0 truncate font-display text-base font-bold uppercase tracking-wide">
+          SQL Server Performance Scanner
+        </h1>
+        {/* Escondido em telas estreitas — some antes do título, que é a informação principal. */}
+        <span className="ml-auto hidden shrink-0 font-mono text-xs text-muted sm:block">
           {result ? `última varredura: ${result.scanned_at}` : "aguardando varredura…"}
         </span>
         <ThemeToggle theme={theme} onToggle={toggleTheme} />
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <Sidebar
-          conn={conn}
-          onConnChange={patchConn}
-          databases={databases}
-          selectedDbs={selectedDbs}
-          onToggleDb={toggleDb}
-          onToggleAll={toggleAllDbs}
-          onConnect={connect}
-          onScan={() => scan(false)}
-          onExport={exportJson}
-          connecting={connecting}
-          scanning={scanning}
-          hasResult={!!result}
+        <Spine
+          tabs={tabs}
+          active={activeTab}
+          onChange={setActiveTab}
+          connectionOpen={sidebarOpen}
+          onToggleConnection={toggleSidebar}
         />
 
-        <main className="flex min-w-0 flex-1 flex-col">
-          {result && <SummaryBar result={result} />}
-          <TabBar tabs={tabs} active={activeTab} onChange={setActiveTab} />
-          <div className="flex-1 overflow-auto p-4">
-            {activeTab === "live" && <LiveMonitorTab conn={conn} onShowQuery={showQuery} />}
-            {activeTab === "history" && <HistoryTab onOpenScan={setResult} showToast={showToast} theme={theme} />}
-            {activeTab !== "live" && activeTab !== "history" && !result && (
-              <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-muted">
-                <p className="max-w-sm text-sm">
-                  Configure a conexão ao lado, selecione os bancos e clique em{" "}
-                  <strong className="text-fg">Iniciar varredura</strong> para identificar pontos de melhoria de
-                  performance.
-                </p>
-              </div>
-            )}
-            {result && (
-              <>
-                {activeTab === "slow" && (
-                  <SlowQueriesTab rows={result.slow_queries} onShowQuery={showQuery} slowMatches={slowMatches} />
-                )}
-                {activeTab === "missing" && (
-                  <MissingIndexesTab rows={result.missing_indexes} onShowQuery={showQuery} />
-                )}
-                {activeTab === "unused" && <UnusedIndexesTab rows={result.unused_indexes} />}
-                {activeTab === "space" && (
-                  <TableSpaceTab dbSizes={result.db_sizes} tableSpace={result.table_space} />
-                )}
-                {activeTab === "conns" && <ConnectionsTab rows={result.connections} onShowQuery={showQuery} />}
-                {activeTab === "integrity" && <IntegrityTab rows={result.integrity} />}
-              </>
-            )}
-          </div>
-        </main>
+        <div className="relative flex min-h-0 flex-1 overflow-hidden">
+          {/* Backdrop da gaveta — só visível abaixo de `lg` (a Sidebar empurra o conteúdo a
+              partir daí, sem overlay). Fica sempre montado e anima a opacidade em vez de
+              aparecer/sumir seco; `pointer-events-none` some do caminho do clique quando
+              invisível. Clicar nele fecha a gaveta. */}
+          <div
+            onClick={toggleSidebar}
+            aria-hidden="true"
+            className={`absolute inset-0 z-20 bg-black/50 transition-opacity duration-200 lg:hidden ${
+              sidebarOpen ? "opacity-100" : "pointer-events-none opacity-0"
+            }`}
+          />
+          <Sidebar
+            conn={conn}
+            onConnChange={patchConn}
+            databases={databases}
+            selectedDbs={selectedDbs}
+            onToggleDb={toggleDb}
+            onToggleAll={toggleAllDbs}
+            onConnect={connect}
+            onScan={() => scan(false)}
+            onExport={exportJson}
+            connecting={connecting}
+            scanning={scanning}
+            hasResult={!!result}
+            collapsed={!sidebarOpen}
+          />
+
+          <main className="flex min-w-0 flex-1 flex-col">
+            <div className="flex-1 overflow-auto p-4">
+              {activeTab === "live" && <LiveMonitorTab conn={conn} onShowQuery={showQuery} />}
+              {activeTab === "history" && <HistoryTab onOpenScan={setResult} showToast={showToast} theme={theme} />}
+              {activeTab !== "live" && activeTab !== "history" && !result && (
+                <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-muted">
+                  <p className="max-w-sm text-sm">
+                    Configure a conexão ao lado, selecione os bancos e clique em{" "}
+                    <strong className="text-fg">Iniciar varredura</strong> para identificar pontos de melhoria de
+                    performance.
+                  </p>
+                </div>
+              )}
+              {result && (
+                <>
+                  {activeTab === "overview" && (
+                    <OverviewTab result={result} onNavigate={setActiveTab} onShowQuery={showQuery} />
+                  )}
+                  {activeTab === "slow" && (
+                    <SlowQueriesTab rows={result.slow_queries} onShowQuery={showQuery} slowMatches={slowMatches} />
+                  )}
+                  {activeTab === "missing" && (
+                    <MissingIndexesTab rows={result.missing_indexes} onShowQuery={showQuery} />
+                  )}
+                  {activeTab === "unused" && <UnusedIndexesTab rows={result.unused_indexes} />}
+                  {activeTab === "space" && (
+                    <TableSpaceTab dbSizes={result.db_sizes} tableSpace={result.table_space} />
+                  )}
+                  {activeTab === "conns" && <ConnectionsTab rows={result.connections} onShowQuery={showQuery} />}
+                  {activeTab === "integrity" && <IntegrityTab rows={result.integrity} />}
+                </>
+              )}
+            </div>
+          </main>
+        </div>
       </div>
 
       {modal && <Modal title={modal.title} content={modal.content} onClose={() => setModal(null)} />}

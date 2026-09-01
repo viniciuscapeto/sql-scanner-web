@@ -118,7 +118,7 @@ export default function DataTable<T>({
             <tr
               key={rowKey(row, idx)}
               onClick={() => onRowClick?.(row)}
-              className={`border-b border-border/60 last:border-0 hover:bg-panel-2/60 ${
+              className={`border-b border-border/60 transition-colors last:border-0 hover:bg-panel-2/60 ${
                 onRowClick ? "cursor-pointer" : ""
               } ${rowClassName?.(row) ?? ""}`}
             >

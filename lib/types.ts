@@ -120,6 +120,7 @@ export interface ConnFormValues {
 }
 
 export type TabKey =
+  | "overview"
   | "slow"
   | "missing"
   | "unused"
