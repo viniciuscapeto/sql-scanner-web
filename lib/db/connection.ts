@@ -47,6 +47,26 @@ function parseServer(raw: string): ParsedServer {
   return { host: rest, port, instanceName };
 }
 
+/**
+ * `pool.request()` resolve a classe Request pelo driver GLOBAL da lib mssql
+ * (`shared.driver.Request` em lib/base/connection-pool.js), e não pelo driver
+ * do próprio pool. Cada entry point sobrescreve esse global ao ser importado:
+ * "mssql" aponta pro Request do tedious, "mssql/msnodesqlv8" pro Request do
+ * ODBC. Como este arquivo importa os dois, o último import (msnodesqlv8) vence
+ * e um pool tedious — o caminho de autenticação SQL — passaria a criar Request
+ * de ODBC. O sintoma não é erro: a query simplesmente nunca é enviada, fica
+ * pendurada pra sempre e nem o requestTimeout dispara (o timer só começa a
+ * contar quando o request é despachado). Amarrar o request() do pool à classe
+ * do driver que realmente o criou elimina a colisão, sem depender de ordem de
+ * import nem mexer em cada chamada.
+ */
+type DriverModule = { Request: new (parent: sql.ConnectionPool) => sql.Request };
+
+function bindRequest(pool: sql.ConnectionPool, driver: DriverModule): sql.ConnectionPool {
+  pool.request = () => new driver.Request(pool);
+  return pool;
+}
+
 export function getConnection(params: ConnParams): Promise<sql.ConnectionPool> {
   const { server, user, password, database = "master", authMode = "sql" } = params;
   const { host, port, instanceName } = parseServer(server);
@@ -74,7 +94,9 @@ export function getConnection(params: ConnParams): Promise<sql.ConnectionPool> {
       connectionTimeout: 10000,
       requestTimeout: 120000,
     };
-    return new sqlWin.ConnectionPool(config).connect();
+    return new sqlWin.ConnectionPool(config)
+      .connect()
+      .then((pool: sql.ConnectionPool) => bindRequest(pool, sqlWin as unknown as DriverModule));
   }
 
   const config: sql.config = {
@@ -95,5 +117,7 @@ export function getConnection(params: ConnParams): Promise<sql.ConnectionPool> {
   };
   // Pool dedicado (não o singleton global) — o scan abre várias conexões em
   // paralelo/sequência (uma por banco) e cada uma é fechada logo em seguida.
-  return new sql.ConnectionPool(config).connect();
+  return new sql.ConnectionPool(config)
+    .connect()
+    .then((pool) => bindRequest(pool, sql as unknown as DriverModule));
 }

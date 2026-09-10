@@ -114,6 +114,10 @@ export default function Home() {
         showToast(data.errors?.[0] ?? "Varredura em andamento.", true, Hourglass);
         return;
       }
+      if (!res.ok) {
+        showToast(data.errors?.[0] ?? "Falha ao varrer o banco.", true, XCircle);
+        return;
+      }
       setResult(data);
       setActiveTab("overview");
       if (data.errors?.length) {

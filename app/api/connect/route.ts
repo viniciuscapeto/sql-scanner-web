@@ -18,6 +18,9 @@ export async function POST(req: NextRequest) {
       await pool.close();
     }
   } catch (e) {
+    // Sem isto a falha só aparece como toast no navegador — ter o motivo no log
+    // do servidor foi o que permitiu achar a colisão de driver da lib mssql.
+    console.error("[/api/connect]", d.server, d.authMode, (e as Error).message);
     return NextResponse.json({ ok: false, error: (e as Error).message });
   }
 }
