@@ -19,6 +19,8 @@ import {
 import Sidebar from "@/components/Sidebar";
 import Spine, { type TabDef } from "@/components/Spine";
 import Modal from "@/components/Modal";
+import ConnectingOverlay from "@/components/ConnectingOverlay";
+import ScanningOverlay from "@/components/ScanningOverlay";
 import ToastStack from "@/components/ToastStack";
 import ThemeToggle from "@/components/ThemeToggle";
 import OverviewTab from "@/components/tabs/OverviewTab";
@@ -39,6 +41,7 @@ import type { ConnFormValues, ScanResult, TabKey } from "@/lib/types";
 const DEFAULT_CONN: ConnFormValues = {
   // Instância usada no dia a dia — vem preenchida pra não digitar a cada abertura.
   server: "172.16.5.150\\prdb01",
+  authMode: "sql",
   user: "",
   password: "",
 };
@@ -213,7 +216,8 @@ export default function Home() {
             collapsed={!sidebarOpen}
           />
 
-          <main className="flex min-w-0 flex-1 flex-col">
+          <main className="relative flex min-w-0 flex-1 flex-col">
+            {scanning && <ScanningOverlay />}
             <div className="flex-1 overflow-auto p-4">
               {activeTab === "live" && <LiveMonitorTab conn={conn} onShowQuery={showQuery} />}
               {activeTab === "history" && <HistoryTab onOpenScan={setResult} showToast={showToast} theme={theme} />}
@@ -251,6 +255,7 @@ export default function Home() {
       </div>
 
       {modal && <Modal title={modal.title} content={modal.content} onClose={() => setModal(null)} />}
+      {connecting && <ConnectingOverlay server={conn.server} />}
       <ToastStack toasts={toasts} />
     </div>
   );

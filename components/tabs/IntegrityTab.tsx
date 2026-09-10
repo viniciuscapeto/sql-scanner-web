@@ -59,13 +59,19 @@ export default function IntegrityTab({ rows }: { rows: IntegrityRow[] }) {
   ];
 
   const columns: Column<IntegrityRow>[] = [
-    { key: "database_name", header: "Banco", render: (r) => <Badge color="blue">{r.database_name}</Badge> },
+    {
+      key: "database_name",
+      header: "Banco",
+      sortValue: (r) => r.database_name,
+      render: (r) => <Badge color="blue">{r.database_name}</Badge>,
+    },
     {
       key: "state_desc",
       header: "Estado",
+      sortValue: (r) => r.state_desc,
       render: (r) => <Badge color={r.state_desc === "ONLINE" ? "ok" : "red"}>{r.state_desc}</Badge>,
     },
-    { key: "recovery_model", header: "Recovery Model", render: (r) => r.recovery_model },
+    { key: "recovery_model", header: "Recovery Model", sortValue: (r) => r.recovery_model, render: (r) => r.recovery_model },
     {
       key: "suspect_pages",
       header: "Pág. Suspeitas",
@@ -76,6 +82,7 @@ export default function IntegrityTab({ rows }: { rows: IntegrityRow[] }) {
     {
       key: "page_verify",
       header: "PAGE_VERIFY",
+      sortValue: (r) => r.page_verify,
       render: (r) => (
         <Badge color={r.page_verify === "CHECKSUM" ? "ok" : r.page_verify === "TORN_PAGE_DETECTION" ? "warn" : "red"}>
           {r.page_verify || "NONE"}
@@ -85,6 +92,7 @@ export default function IntegrityTab({ rows }: { rows: IntegrityRow[] }) {
     {
       key: "status",
       header: "Diagnóstico",
+      sortValue: (r) => r.status,
       render: (r) => (
         <span className={`inline-flex items-center gap-1 ${r.status === "OK" ? "text-ok" : "text-critical"}`}>
           {r.status === "OK" ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}

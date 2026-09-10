@@ -113,8 +113,11 @@ export interface ScanSummary {
   server: string;
 }
 
+export type AuthMode = "sql" | "windows";
+
 export interface ConnFormValues {
   server: string;
+  authMode: AuthMode;
   user: string;
   password: string;
 }

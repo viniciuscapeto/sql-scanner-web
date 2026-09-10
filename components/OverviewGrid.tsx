@@ -1,10 +1,11 @@
 "use client";
 
 import type { ScanResult, TabKey } from "@/lib/types";
+import { fmtDec } from "@/lib/format";
 
 function formatMb(mb: number): string {
   if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
-  return `${mb.toLocaleString("pt-BR")} MB`;
+  return `${fmtDec(mb)} MB`;
 }
 
 /**
@@ -100,7 +101,7 @@ export default function OverviewGrid({ result, onNavigate }: { result: ScanResul
       label: "Queries lentas",
       value: String(result.slow_queries.length),
       foot: worstSlow
-        ? `Pico: ${worstSlow.avg_elapsed_ms.toLocaleString("pt-BR")}ms em ${worstSlow.database_name}`
+        ? `Pico: ${fmtDec(worstSlow.avg_elapsed_ms)}ms em ${worstSlow.database_name}`
         : "Nenhuma acima do limite",
       tone: result.slow_queries.length > 0 ? "warn" : "ok",
       urgency: result.slow_queries.length > 20 ? 2 : result.slow_queries.length > 0 ? 1 : 0,

@@ -5,6 +5,7 @@ import { AlertCircle, Archive, Package, Trash2, AlertTriangle, ChevronDown, Ligh
 import DataTable, { type Column } from "@/components/DataTable";
 import SuggestionPanel, { type SuggestionItem } from "@/components/SuggestionPanel";
 import type { DbSize, TableSpaceRow } from "@/lib/types";
+import { fmtDec } from "@/lib/format";
 
 function fmt(mb: number): string {
   if (mb >= 1024) return `${(mb / 1024).toFixed(2)} GB`;
@@ -93,7 +94,7 @@ export default function TableSpaceTab({
   }
 
   const tableColumns: Column<TableSpaceRow>[] = [
-    { key: "table_name", header: "Tabela", mono: true, render: (r) => r.table_name },
+    { key: "table_name", header: "Tabela", mono: true, sortValue: (r) => r.table_name, render: (r) => r.table_name },
     {
       key: "row_count",
       header: "Linhas",
@@ -108,7 +109,7 @@ export default function TableSpaceTab({
       align: "right",
       mono: true,
       sortValue: (r) => r.total_mb,
-      render: (r) => r.total_mb.toLocaleString("pt-BR"),
+      render: (r) => fmtDec(r.total_mb),
     },
     {
       key: "data_mb",
@@ -116,7 +117,7 @@ export default function TableSpaceTab({
       align: "right",
       mono: true,
       sortValue: (r) => r.data_mb,
-      render: (r) => r.data_mb.toLocaleString("pt-BR"),
+      render: (r) => fmtDec(r.data_mb),
     },
   ];
 
@@ -167,10 +168,16 @@ export default function TableSpaceTab({
       </div>
 
       <div>
-        <div className="mb-3 flex items-center gap-2">
+        <div className="mb-1 flex items-center gap-2">
           <span className="font-display text-lg font-bold uppercase tracking-wide">Top tabelas por banco</span>{" "}
           <span className="text-[11px] font-normal text-muted">clique no banco para expandir</span>
         </div>
+        <p className="mb-3 text-[13px] text-muted">
+          O total aqui soma tabelas + todos os índices — não é a mesma coisa que o tamanho do banco acima, que vem do
+          arquivo físico (.mdf + .ldf) e inclui também o log de transações e espaço já reservado mas ainda não usado.
+          Alguma diferença entre os dois é esperada; se estiver muito grande, sobra espaço livre pra recuperar com
+          shrink do log (nunca do .mdf) ou compressão de dados — veja as sugestões acima.
+        </p>
         {/* items-start: sem isso, o grid estica o card fechado até a altura do vizinho aberto
             na mesma linha — parecia um segundo dropdown abrindo "em branco" ao lado. */}
         <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">

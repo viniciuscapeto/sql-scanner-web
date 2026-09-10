@@ -43,3 +43,7 @@ next-env.d.ts
 # local data (history db)
 /data/*.db
 /data/*.db-journal
+
+# local dev server run artifacts
+dev-server*.log
+dev-server.pid

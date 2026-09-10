@@ -45,21 +45,29 @@ WHERE mid.database_id NOT IN (1,2,3,4)
 ORDER BY improvement_score DESC;
 `;
 
+// Antes este somava só a alocação do heap/índice clusterizado (i.index_id IN (0,1)) — ou
+// seja, o tamanho "por tabela" ignorava por completo o espaço de todo índice não
+// clusterizado. Numa tabela bem indexada isso subestima muito o tamanho real (era a causa
+// do card "Top tabelas por banco" mostrar um total muito menor que o "Tamanho por banco",
+// que vem do arquivo físico via sys.master_files e conta tudo). Agora total_mb/used_mb
+// somam TODOS os índices da tabela — ainda não bate 100% com o arquivo físico (que também
+// inclui o .ldf de log e espaço reservado/não alocado dentro do .mdf), mas fecha a maior
+// parte da diferença. row_count e data_mb continuam vindo só do heap/clusterizado
+// (índice_id < 2) pra não multiplicar a contagem de linhas por índice.
 export const TABLE_SPACE_SQL = `
 SELECT
     DB_NAME()                                              AS database_name,
     s.name + '.' + t.name                                 AS table_name,
-    p.rows                                                 AS row_count,
+    SUM(CASE WHEN i.index_id < 2 THEN p.rows ELSE 0 END)  AS row_count,
     SUM(a.total_pages)  * 8 / 1024.0                      AS total_mb,
     SUM(a.used_pages)   * 8 / 1024.0                      AS used_mb,
-    SUM(a.data_pages)   * 8 / 1024.0                      AS data_mb
+    SUM(CASE WHEN i.index_id < 2 THEN a.data_pages ELSE 0 END) * 8 / 1024.0 AS data_mb
 FROM sys.tables t
 JOIN sys.schemas        s  ON t.schema_id   = s.schema_id
 JOIN sys.indexes        i  ON t.object_id   = i.object_id
 JOIN sys.partitions     p  ON i.object_id   = p.object_id AND i.index_id = p.index_id
 JOIN sys.allocation_units a ON p.partition_id = a.container_id
-WHERE i.index_id IN (0,1)
-GROUP BY s.name, t.name, p.rows
+GROUP BY s.name, t.name
 ORDER BY total_mb DESC;
 `;
 

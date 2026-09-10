@@ -54,7 +54,10 @@ export default function HistoryChart({ points, theme }: { points: ChartPoint[]; 
   const labels = points.map((p) => p.scan.label || p.scan.scanned_at);
 
   return (
-    <div className="rounded-md border border-border bg-bg p-3">
+    // Altura fixa + `maintainAspectRatio: false`: sem isso o Chart.js em modo responsivo
+    // usa a proporção padrão (2:1) da largura do container, e nessa aba larga isso virava
+    // um gráfico bem mais alto do que o conteúdo justificava.
+    <div className="relative h-[200px] rounded-md border border-border bg-bg p-3">
       <Line
         data={{
           labels,
@@ -77,6 +80,7 @@ export default function HistoryChart({ points, theme }: { points: ChartPoint[]; 
         }}
         options={{
           responsive: true,
+          maintainAspectRatio: false,
           plugins: {
             legend: { labels: { color: c.fg } },
           },

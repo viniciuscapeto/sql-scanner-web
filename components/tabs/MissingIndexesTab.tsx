@@ -16,6 +16,7 @@ import DataTable, { type Column } from "@/components/DataTable";
 import Badge from "@/components/Badge";
 import SuggestionPanel, { type SuggestionItem } from "@/components/SuggestionPanel";
 import type { MissingIndex } from "@/lib/types";
+import { fmtDec } from "@/lib/format";
 
 function severity(score: number): "red" | "warn" | "ok" {
   if (score > 100000) return "red";
@@ -137,14 +138,19 @@ export default function MissingIndexesTab({
   });
 
   const columns: Column<MissingIndex>[] = [
-    { key: "database_name", header: "Banco", render: (r) => <Badge color="blue">{r.database_name}</Badge> },
-    { key: "table_name", header: "Tabela", render: (r) => r.table_name || "-" },
+    {
+      key: "database_name",
+      header: "Banco",
+      sortValue: (r) => r.database_name,
+      render: (r) => <Badge color="blue">{r.database_name}</Badge>,
+    },
+    { key: "table_name", header: "Tabela", sortValue: (r) => r.table_name || "", render: (r) => r.table_name || "-" },
     {
       key: "improvement_score",
       header: "Score",
       align: "right",
       sortValue: (r) => r.improvement_score,
-      render: (r) => <Badge color={severity(r.improvement_score)}>{r.improvement_score.toLocaleString("pt-BR")}</Badge>,
+      render: (r) => <Badge color={severity(r.improvement_score)}>{fmtDec(r.improvement_score)}</Badge>,
     },
     {
       key: "avg_impact_pct",
@@ -152,7 +158,7 @@ export default function MissingIndexesTab({
       align: "right",
       mono: true,
       sortValue: (r) => r.avg_impact_pct,
-      render: (r) => `${r.avg_impact_pct}%`,
+      render: (r) => `${fmtDec(r.avg_impact_pct)}%`,
     },
     {
       key: "user_seeks",
@@ -173,17 +179,20 @@ export default function MissingIndexesTab({
     {
       key: "equality_columns",
       header: "Colunas (eq)",
+      sortValue: (r) => r.equality_columns || "",
       render: (r) => <code className="font-mono text-[11px] text-muted">{r.equality_columns || "—"}</code>,
     },
     {
       key: "included_columns",
       header: "Include",
+      sortValue: (r) => r.included_columns || "",
       render: (r) => <code className="font-mono text-[11px] text-muted">{r.included_columns || "—"}</code>,
     },
     {
       key: "ddl",
       header: "DDL sugerido",
       width: 140,
+      sortValue: (r) => r.suggested_ddl || "",
       render: (r) => (
         <button
           onClick={(e) => {

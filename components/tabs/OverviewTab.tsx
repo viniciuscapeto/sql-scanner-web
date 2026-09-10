@@ -7,6 +7,7 @@ import DataTable, { type Column } from "@/components/DataTable";
 import Badge from "@/components/Badge";
 import CodeSnip from "@/components/CodeSnip";
 import type { ScanResult, SlowQuery, MissingIndex, TabKey } from "@/lib/types";
+import { fmtDec } from "@/lib/format";
 
 function Section({
   title,
@@ -48,10 +49,16 @@ export default function OverviewTab({
   const integrityIssues = result.integrity.filter((r) => r.status !== "OK");
 
   const slowColumns: Column<SlowQuery>[] = [
-    { key: "database_name", header: "Banco", render: (r) => <Badge color="blue">{r.database_name}</Badge> },
+    {
+      key: "database_name",
+      header: "Banco",
+      sortValue: (r) => r.database_name,
+      render: (r) => <Badge color="blue">{r.database_name}</Badge>,
+    },
     {
       key: "query_text",
       header: "Query",
+      sortValue: (r) => r.query_text,
       render: (r) => <CodeSnip text={r.query_text} onClick={() => onShowQuery(`${r.database_name} — query lenta`, r.query_text)} />,
     },
     {
@@ -60,20 +67,25 @@ export default function OverviewTab({
       align: "right",
       mono: true,
       sortValue: (r) => r.avg_elapsed_ms,
-      render: (r) => r.avg_elapsed_ms.toLocaleString("pt-BR"),
+      render: (r) => fmtDec(r.avg_elapsed_ms),
     },
   ];
 
   const missingColumns: Column<MissingIndex>[] = [
-    { key: "database_name", header: "Banco", render: (r) => <Badge color="blue">{r.database_name}</Badge> },
-    { key: "table_name", header: "Tabela", render: (r) => r.table_name || "-" },
+    {
+      key: "database_name",
+      header: "Banco",
+      sortValue: (r) => r.database_name,
+      render: (r) => <Badge color="blue">{r.database_name}</Badge>,
+    },
+    { key: "table_name", header: "Tabela", sortValue: (r) => r.table_name || "", render: (r) => r.table_name || "-" },
     {
       key: "improvement_score",
       header: "Score",
       align: "right",
       mono: true,
       sortValue: (r) => r.improvement_score,
-      render: (r) => r.improvement_score.toLocaleString("pt-BR"),
+      render: (r) => fmtDec(r.improvement_score),
     },
   ];
 

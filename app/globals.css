@@ -173,3 +173,12 @@ button:disabled {
   background: var(--color-border);
   border-radius: 10px;
 }
+
+/* Célula de tabela em modo "rolar pro lado" (DataTable, coluna com `scrollableOnHover`) —
+   ativado ao passar o mouse no puxador do cabeçalho. Fundo levemente destacado avisa que
+   aquela célula específica está rolável, sem depender só da barra de rolagem fina. */
+.dt-scroll-cell {
+  cursor: ew-resize;
+  background: color-mix(in oklab, var(--color-accent) 6%, transparent);
+}
+

@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { AlertTriangle, Search } from "lucide-react";
 import DataTable, { type Column } from "@/components/DataTable";
 import Badge from "@/components/Badge";
@@ -16,6 +16,15 @@ export default function ConnectionsTab({
 }) {
   const blockedCount = rows.filter((r) => r.blocking_session_id > 0).length;
 
+  // Sessões da própria varredura, indexadas por session_id — permite achar quem
+  // é o bloqueador (host/login/query) sem precisar rolar a tabela procurando a
+  // linha dele; ele pode nem aparecer como "bloqueado" e ficar em qualquer lugar.
+  const bySession = useMemo(() => {
+    const map = new Map<number, ConnectionRow>();
+    for (const r of rows) map.set(r.session_id, r);
+    return map;
+  }, [rows]);
+
   const columns: Column<ConnectionRow>[] = [
     {
       key: "session_id",
@@ -24,11 +33,22 @@ export default function ConnectionsTab({
       sortValue: (r) => r.session_id,
       render: (r) => <Badge color={r.blocking_session_id > 0 ? "red" : "blue"}>{r.session_id}</Badge>,
     },
-    { key: "database_name", header: "Banco", render: (r) => <Badge color="blue">{r.database_name}</Badge> },
-    { key: "status", header: "Status", render: (r) => r.status },
-    { key: "login_name", header: "Login", render: (r) => r.login_name },
-    { key: "host_name", header: "Host", render: (r) => r.host_name },
-    { key: "program_name", header: "App", render: (r) => r.program_name },
+    {
+      key: "database_name",
+      header: "Banco",
+      sortValue: (r) => r.database_name,
+      render: (r) => <Badge color="blue">{r.database_name}</Badge>,
+    },
+    { key: "status", header: "Status", sortValue: (r) => r.status, render: (r) => r.status },
+    { key: "login_name", header: "Login", sortValue: (r) => r.login_name, render: (r) => r.login_name },
+    { key: "host_name", header: "Host", sortValue: (r) => r.host_name, render: (r) => r.host_name },
+    {
+      key: "program_name",
+      header: "App",
+      sortValue: (r) => r.program_name,
+      scrollableOnHover: true,
+      render: (r) => r.program_name,
+    },
     {
       key: "cpu_time",
       header: "CPU (ms)",
@@ -48,20 +68,56 @@ export default function ConnectionsTab({
     {
       key: "wait_type",
       header: "Wait Type",
+      sortValue: (r) => r.wait_type,
       render: (r) => (r.wait_type ? <Badge color="warn">{r.wait_type}</Badge> : <span className="text-muted">-</span>),
     },
     {
       key: "blocking_session_id",
       header: "Bloqueado por",
-      align: "right",
+      width: 190,
       sortValue: (r) => r.blocking_session_id,
-      render: (r) =>
-        r.blocking_session_id > 0 ? <Badge color="red">{r.blocking_session_id}</Badge> : <span className="text-muted">-</span>,
+      render: (r) => {
+        if (r.blocking_session_id <= 0) return <span className="text-muted">-</span>;
+        const blocker = bySession.get(r.blocking_session_id);
+        return (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              if (!blocker?.current_query) return;
+              onShowQuery(
+                <>
+                  <Search size={15} /> SPID {r.blocking_session_id} — query do bloqueador
+                </>,
+                blocker.current_query
+              );
+            }}
+            disabled={!blocker?.current_query}
+            title={
+              blocker
+                ? `${blocker.login_name || "?"} @ ${blocker.host_name || "?"} (${blocker.database_name || "?"})${
+                    blocker.current_query ? " — clique para ver a query" : ""
+                  }`
+                : "Sessão bloqueadora não aparece nesta varredura (pode ter terminado ou ser um processo de sistema)"
+            }
+            className={`inline-flex items-center gap-1.5 ${blocker?.current_query ? "cursor-pointer hover:underline" : "cursor-default"}`}
+          >
+            <Badge color="red">{r.blocking_session_id}</Badge>
+            {blocker ? (
+              <span className="truncate text-[11px] text-muted">
+                {blocker.login_name || "?"}@{blocker.host_name || "?"}
+              </span>
+            ) : (
+              <span className="truncate text-[11px] text-muted">não encontrada</span>
+            )}
+          </button>
+        );
+      },
     },
     {
       key: "current_query",
       header: "Query",
       width: 320,
+      sortValue: (r) => r.current_query,
       render: (r) => (
         <CodeSnip
           text={r.current_query}

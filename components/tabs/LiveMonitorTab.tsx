@@ -28,9 +28,9 @@ export default function LiveMonitorTab({
       sortValue: (r) => r.session_id,
       render: (r) => <Badge color={r.blocking_session_id > 0 ? "red" : "blue"}>{r.session_id}</Badge>,
     },
-    { key: "database_name", header: "Banco", render: (r) => r.database_name },
-    { key: "login_name", header: "Login", render: (r) => r.login_name },
-    { key: "host_name", header: "Host", render: (r) => r.host_name },
+    { key: "database_name", header: "Banco", sortValue: (r) => r.database_name, render: (r) => r.database_name },
+    { key: "login_name", header: "Login", sortValue: (r) => r.login_name, render: (r) => r.login_name },
+    { key: "host_name", header: "Host", sortValue: (r) => r.host_name, render: (r) => r.host_name },
     {
       key: "elapsed_sec",
       header: "Elapsed (s)",
@@ -42,6 +42,7 @@ export default function LiveMonitorTab({
     {
       key: "wait_type",
       header: "Wait Type",
+      sortValue: (r) => r.wait_type,
       render: (r) => (r.wait_type ? <Badge color="warn">{r.wait_type}</Badge> : <span className="text-muted">-</span>),
     },
     {
@@ -64,6 +65,7 @@ export default function LiveMonitorTab({
       key: "current_query",
       header: "Query",
       width: 320,
+      sortValue: (r) => r.current_query,
       render: (r) => (
         <CodeSnip
           text={r.current_query}

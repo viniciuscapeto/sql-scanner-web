@@ -16,7 +16,7 @@ export interface TabDef {
 // disponível pro title/aria-label de cada botão.
 const SHORT_LABEL: Record<TabKey, string> = {
   overview: "Geral",
-  slow: "Lentas",
+  slow: "Queries Lentas",
   missing: "Índices Ausentes",
   unused: "Índices Não Usados",
   space: "Espaço",

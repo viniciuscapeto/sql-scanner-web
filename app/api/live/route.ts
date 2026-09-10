@@ -8,6 +8,7 @@ export async function POST(req: NextRequest) {
   try {
     const pool = await getConnection({
       server: d.server,
+      authMode: d.authMode,
       user: d.user,
       password: d.password,
     });

@@ -5,6 +5,7 @@ import DataTable, { type Column } from "@/components/DataTable";
 import Badge from "@/components/Badge";
 import SuggestionPanel, { type SuggestionItem } from "@/components/SuggestionPanel";
 import type { UnusedIndex } from "@/lib/types";
+import { fmtDec } from "@/lib/format";
 
 function sizeSeverity(mb: number): "red" | "warn" | "ok" {
   if (mb > 100) return "red";
@@ -85,10 +86,15 @@ export default function UnusedIndexesTab({ rows }: { rows: UnusedIndex[] }) {
   });
 
   const columns: Column<UnusedIndex>[] = [
-    { key: "database_name", header: "Banco", render: (r) => <Badge color="blue">{r.database_name}</Badge> },
-    { key: "table_name", header: "Tabela", render: (r) => r.table_name },
-    { key: "index_name", header: "Índice", mono: true, render: (r) => r.index_name },
-    { key: "type_desc", header: "Tipo", render: (r) => r.type_desc },
+    {
+      key: "database_name",
+      header: "Banco",
+      sortValue: (r) => r.database_name,
+      render: (r) => <Badge color="blue">{r.database_name}</Badge>,
+    },
+    { key: "table_name", header: "Tabela", sortValue: (r) => r.table_name, render: (r) => r.table_name },
+    { key: "index_name", header: "Índice", mono: true, sortValue: (r) => r.index_name, render: (r) => r.index_name },
+    { key: "type_desc", header: "Tipo", sortValue: (r) => r.type_desc, render: (r) => r.type_desc },
     {
       key: "user_updates",
       header: "Updates",
@@ -114,7 +120,7 @@ export default function UnusedIndexesTab({ rows }: { rows: UnusedIndex[] }) {
       header: "Tamanho (MB)",
       align: "right",
       sortValue: (r) => r.index_size_mb,
-      render: (r) => <Badge color={sizeSeverity(r.index_size_mb)}>{r.index_size_mb.toLocaleString("pt-BR")}</Badge>,
+      render: (r) => <Badge color={sizeSeverity(r.index_size_mb)}>{fmtDec(r.index_size_mb)}</Badge>,
     },
   ];
 

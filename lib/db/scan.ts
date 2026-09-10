@@ -1,4 +1,4 @@
-import { getConnection } from "./connection";
+import { getConnection, type AuthMode } from "./connection";
 import {
   SLOW_QUERIES_SQL,
   MISSING_INDEXES_SQL,
@@ -10,12 +10,13 @@ import {
   LIST_DATABASES_UNORDERED_SQL,
 } from "./queries";
 import { saveScan } from "./history";
-import { safeFloat } from "../format";
+import { safeFloat, safeInt } from "../format";
 
 export interface ScanParams {
   server: string;
-  user: string;
-  password: string;
+  authMode?: AuthMode;
+  user?: string;
+  password?: string;
   databases?: string[];
   force?: boolean;
 }
@@ -54,15 +55,15 @@ const scanCache: { key: string | null; result: ScanResult | null; ts: number } =
 };
 const SCAN_CACHE_TTL_MS = 20_000;
 
-function scanCacheKey(server: string, user: string, databases: string[]): string {
-  return JSON.stringify({ server, user, databases: [...databases].sort() });
+function scanCacheKey(server: string, authMode: AuthMode, user: string, databases: string[]): string {
+  return JSON.stringify({ server, authMode, user, databases: [...databases].sort() });
 }
 
 export async function runScan(params: ScanParams): Promise<ScanResult> {
-  const { server, user, password, force = false } = params;
+  const { server, authMode = "sql", user = "", password = "", force = false } = params;
   const selectedDbs = params.databases ?? [];
 
-  const cacheKey = scanCacheKey(server, user, selectedDbs);
+  const cacheKey = scanCacheKey(server, authMode, user, selectedDbs);
   const now = Date.now();
   if (!force && scanCache.key === cacheKey && now - scanCache.ts < SCAN_CACHE_TTL_MS && scanCache.result) {
     return { ...scanCache.result, from_cache: true };
@@ -92,7 +93,7 @@ export async function runScan(params: ScanParams): Promise<ScanResult> {
     const filterDb = (name: string) => !selectedDbs.length || selectedDbs.includes(name);
 
     try {
-      const pool = await getConnection({ server, user, password });
+      const pool = await getConnection({ server, authMode, user, password });
       try {
         const slow = await pool.request().query(SLOW_QUERIES_SQL);
         for (const row of slow.recordset) {
@@ -102,7 +103,7 @@ export async function runScan(params: ScanParams): Promise<ScanResult> {
             avg_elapsed_ms: safeFloat(row.avg_elapsed_ms),
             avg_cpu_ms: safeFloat(row.avg_cpu_ms),
             avg_logical_reads: safeFloat(row.avg_logical_reads),
-            execution_count: row.execution_count,
+            execution_count: safeInt(row.execution_count),
             total_elapsed_ms: safeFloat(row.total_elapsed_ms),
             last_execution_time: row.last_execution_time ? new Date(row.last_execution_time).toISOString() : null,
             query_text: (row.query_text ?? "").toString().trim(),
@@ -117,8 +118,8 @@ export async function runScan(params: ScanParams): Promise<ScanResult> {
             table_name: row.table_name,
             improvement_score: safeFloat(row.improvement_score),
             avg_impact_pct: safeFloat(row.avg_impact_pct),
-            user_seeks: row.user_seeks,
-            user_scans: row.user_scans,
+            user_seeks: safeInt(row.user_seeks),
+            user_scans: safeInt(row.user_scans),
             equality_columns: row.equality_columns ?? "",
             inequality_columns: row.inequality_columns ?? "",
             included_columns: row.included_columns ?? "",
@@ -178,7 +179,7 @@ export async function runScan(params: ScanParams): Promise<ScanResult> {
     let dbsToScan = selectedDbs;
     if (!dbsToScan.length) {
       try {
-        const pool = await getConnection({ server, user, password });
+        const pool = await getConnection({ server, authMode, user, password });
         try {
           const r = await pool.request().query(LIST_DATABASES_UNORDERED_SQL);
           dbsToScan = r.recordset.map((row) => row.name as string);
@@ -192,12 +193,12 @@ export async function runScan(params: ScanParams): Promise<ScanResult> {
 
     for (const db of dbsToScan) {
       try {
-        const pool = await getConnection({ server, user, password, database: db });
+        const pool = await getConnection({ server, authMode, user, password, database: db });
         try {
           const tableSpace = await pool.request().query(TABLE_SPACE_SQL);
           result.table_space[db] = tableSpace.recordset.map((row) => ({
             table_name: row.table_name,
-            row_count: row.row_count,
+            row_count: safeInt(row.row_count),
             total_mb: safeFloat(row.total_mb),
             used_mb: safeFloat(row.used_mb),
             data_mb: safeFloat(row.data_mb),
@@ -210,10 +211,10 @@ export async function runScan(params: ScanParams): Promise<ScanResult> {
               table_name: row.table_name,
               index_name: row.index_name,
               type_desc: row.type_desc,
-              user_seeks: row.user_seeks,
-              user_scans: row.user_scans,
-              user_lookups: row.user_lookups,
-              user_updates: row.user_updates,
+              user_seeks: safeInt(row.user_seeks),
+              user_scans: safeInt(row.user_scans),
+              user_lookups: safeInt(row.user_lookups),
+              user_updates: safeInt(row.user_updates),
               index_size_mb: safeFloat(row.index_size_mb),
             });
           }

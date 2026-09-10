@@ -41,7 +41,7 @@ export function useLiveMonitor(conn: ConnFormValues, enabled: boolean, intervalM
       if (timer.current) clearInterval(timer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, conn.server, conn.user, conn.password, intervalMs]);
+  }, [enabled, conn.server, conn.authMode, conn.user, conn.password, intervalMs]);
 
   return { sessions, blockedCount, error };
 }

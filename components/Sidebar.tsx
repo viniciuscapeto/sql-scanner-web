@@ -1,5 +1,6 @@
 "use client";
 
+import { Loader2 } from "lucide-react";
 import type { ConnFormValues } from "@/lib/types";
 
 interface SidebarProps {
@@ -60,23 +61,61 @@ export default function Sidebar({
             className="rounded-md border border-border bg-bg px-2.5 py-1.5 font-mono text-[13px] text-fg outline-none focus:border-accent"
           />
 
-          <div className="flex flex-col gap-2">
-            <label className="text-xs text-muted">Usuário</label>
-            <input
-              type="text"
-              value={conn.user}
-              onChange={(e) => onConnChange({ user: e.target.value })}
-              placeholder="sa"
-              className="rounded-md border border-border bg-bg px-2.5 py-1.5 text-sm text-fg outline-none focus:border-accent"
-            />
-            <label className="text-xs text-muted">Senha</label>
-            <input
-              type="password"
-              value={conn.password}
-              onChange={(e) => onConnChange({ password: e.target.value })}
-              className="rounded-md border border-border bg-bg px-2.5 py-1.5 text-sm text-fg outline-none focus:border-accent"
-            />
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs text-muted">Autenticação</label>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => onConnChange({ authMode: "sql" })}
+                aria-pressed={conn.authMode === "sql"}
+                className={`rounded-md border px-2 py-1.5 text-xs font-medium ${
+                  conn.authMode === "sql"
+                    ? "border-accent bg-accent/10 text-accent"
+                    : "border-border text-muted hover:text-fg"
+                }`}
+              >
+                SQL Server
+              </button>
+              <button
+                type="button"
+                onClick={() => onConnChange({ authMode: "windows" })}
+                aria-pressed={conn.authMode === "windows"}
+                title="Usa o usuário do Windows já logado nesta máquina — sem digitar senha aqui"
+                className={`rounded-md border px-2 py-1.5 text-xs font-medium ${
+                  conn.authMode === "windows"
+                    ? "border-accent bg-accent/10 text-accent"
+                    : "border-border text-muted hover:text-fg"
+                }`}
+              >
+                Windows
+              </button>
+            </div>
           </div>
+
+          {conn.authMode === "windows" ? (
+            <p className="rounded-md border border-border bg-bg px-2.5 py-2 text-xs text-muted">
+              Vai conectar com o usuário do Windows logado neste computador (autenticação integrada) — sem usuário ou
+              senha do SQL Server.
+            </p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              <label className="text-xs text-muted">Usuário</label>
+              <input
+                type="text"
+                value={conn.user}
+                onChange={(e) => onConnChange({ user: e.target.value })}
+                placeholder="sa"
+                className="rounded-md border border-border bg-bg px-2.5 py-1.5 text-sm text-fg outline-none focus:border-accent"
+              />
+              <label className="text-xs text-muted">Senha</label>
+              <input
+                type="password"
+                value={conn.password}
+                onChange={(e) => onConnChange({ password: e.target.value })}
+                className="rounded-md border border-border bg-bg px-2.5 py-1.5 text-sm text-fg outline-none focus:border-accent"
+              />
+            </div>
+          )}
 
           <button
             onClick={onConnect}
@@ -127,8 +166,9 @@ export default function Sidebar({
           <button
             onClick={onScan}
             disabled={scanning || databases.length === 0}
-            className="mt-1 rounded-md bg-accent px-3 py-2 text-sm font-semibold text-white shadow-sm hover:opacity-90 active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40"
+            className="mt-1 flex items-center justify-center gap-2 rounded-md bg-accent px-3 py-2 text-sm font-semibold text-white shadow-sm hover:opacity-90 active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40"
           >
+            {scanning && <Loader2 size={15} className="animate-spin" />}
             {scanning ? "Varrendo…" : "Iniciar varredura"}
           </button>
           <button
