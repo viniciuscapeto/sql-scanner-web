@@ -15,6 +15,7 @@ import {
   XCircle,
   AlertTriangle,
   Hourglass,
+  Bot,
 } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
 import Spine, { type TabDef } from "@/components/Spine";
@@ -32,6 +33,7 @@ import ConnectionsTab from "@/components/tabs/ConnectionsTab";
 import IntegrityTab from "@/components/tabs/IntegrityTab";
 import LiveMonitorTab from "@/components/tabs/LiveMonitorTab";
 import HistoryTab from "@/components/tabs/HistoryTab";
+import ChatTab from "@/components/tabs/ChatTab";
 import { useToast } from "@/hooks/useToast";
 import { useSlowQueryWatch } from "@/hooks/useSlowQueryWatch";
 import { useSidebar } from "@/hooks/useSidebar";
@@ -174,7 +176,11 @@ export default function Home() {
       alert: true,
     },
     { key: "history", label: "Histórico", icon: ClipboardList },
+    { key: "chat", label: "Pergunte ao banco", icon: Bot },
   ];
+
+  // Abas que funcionam sem varredura carregada — só precisam da conexão (ou do histórico salvo).
+  const independeDaVarredura = activeTab === "live" || activeTab === "history" || activeTab === "chat";
 
   return (
     <div className="flex h-screen flex-col bg-bg text-fg">
@@ -232,7 +238,8 @@ export default function Home() {
             <div className="flex-1 overflow-auto p-4">
               {activeTab === "live" && <LiveMonitorTab conn={conn} onShowQuery={showQuery} />}
               {activeTab === "history" && <HistoryTab onOpenScan={setResult} showToast={showToast} theme={theme} />}
-              {activeTab !== "live" && activeTab !== "history" && !result && (
+              {activeTab === "chat" && <ChatTab conn={conn} databases={databases} result={result} />}
+              {!independeDaVarredura && !result && (
                 <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-muted">
                   <p className="max-w-sm text-sm">
                     Configure a conexão ao lado, selecione os bancos e clique em{" "}
@@ -241,7 +248,7 @@ export default function Home() {
                   </p>
                 </div>
               )}
-              {result && (
+              {result && !independeDaVarredura && (
                 <>
                   {activeTab === "overview" && (
                     <OverviewTab result={result} onNavigate={setActiveTab} onShowQuery={showQuery} />

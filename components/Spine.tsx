@@ -24,6 +24,7 @@ const SHORT_LABEL: Record<TabKey, string> = {
   live: "Ao vivo",
   integrity: "Integridade",
   history: "Histórico",
+  chat: "Pergunte",
 };
 
 /**

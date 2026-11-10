@@ -110,6 +110,13 @@ O volume `/app/data` guarda o `historico.db` entre reinícios. Observação: den
 | Variável | Padrão | Descrição |
 |---|---|---|
 | `HISTORY_DB_PATH` | `./data/historico.db` | Caminho do SQLite do histórico |
+| `LLM_PROVIDER` | `cohere` | Provedor do assistente ([6.10](#610-pergunte-ao-banco-assistente-llm)): `cohere`, `cerebras`, `sambanova`, `mistral` ou `github` |
+| `CEREBRAS_API_KEY` / `SAMBANOVA_API_KEY` / `COHERE_API_KEY` | — | Chave do provedor escolhido |
+| `MISTRAL_API_KEY` | — | Chave da Mistral (plano gratuito "Experiment"), usada com `LLM_PROVIDER=mistral` |
+| `GITHUB_TOKEN` | — | Token pessoal do GitHub com permissão *Models: read*, usado com `LLM_PROVIDER=github` |
+| `LLM_MODEL` | `command-a-plus-05-2026` (Cohere), `gpt-oss-120b` (Cerebras/SambaNova), `mistral-large-latest`, `openai/gpt-4o-mini` | Troca o modelo padrão do provedor |
+
+No desenvolvimento, essas variáveis ficam no `.env.local` da raiz (fora do git). Depois de mudar, reinicie o `npm run dev`.
 
 ### Valor pré-preenchido
 
@@ -460,6 +467,28 @@ Independe da varredura: basta ter servidor e credenciais preenchidos. Clique em 
 
 Ver [seção 9](#9-histórico-de-varreduras).
 
+### 6.10 Pergunte ao banco (assistente LLM)
+
+Chat em português que responde perguntas sobre os **dados** dos bancos da instância conectada ("quantas demandas tiveram no mês passado?", "quem abriu mais demandas?", "quais as últimas 5?") e sobre a última varredura de performance. Precisa só da conexão, não da varredura.
+
+**Como funciona.** A LLM não acessa o banco diretamente: ela pede, por ferramenta, a lista de bancos (`listar_bancos`), as tabelas com um filtro de nome (`listar_tabelas`), a estrutura de até 6 tabelas de uma vez com as chaves estrangeiras (`descrever_tabelas`), as colunas de todas as tabelas que batem com um nome, como `nome` ou `matricula` (`buscar_colunas`), um SELECT (`executar_consulta`) ou uma seção da varredura (`resultado_da_varredura`). O servidor executa e devolve, e ela monta a resposta. Cada pergunta costuma levar de 2 a 4 chamadas à LLM, com no máximo 10 rodadas. Se estourar, a LLM é obrigada a responder com o que já apurou, em vez de desistir. As consultas executadas aparecem embaixo de cada resposta, em "consulta(s) executada(s)". O seletor **Banco padrão** diz em que banco procurar quando a pergunta não informa.
+
+**Velocidade.** O tempo vai quase todo nas chamadas à LLM, já que o banco responde em milissegundos. Por isso as chamadas de ferramenta de uma mesma rodada rodam em paralelo, e o SQL das 3 últimas consultas de cada resposta volta como contexto na pergunta seguinte. Assim, uma continuação como "e quem é esse id?" parte das tabelas já descobertas, sem explorar o banco de novo. A tela mostra os segundos de espera.
+
+**NULL.** O prompt manda deixar `NULL` de fora dos rankings e citar à parte quantos registros estão sem o dado. Antes, a LLM respondia "a pessoa de ID nulo".
+
+**Só leitura, em duas camadas:**
+1. `lib/ai/sqlSomenteLeitura.ts` aceita só **um** `SELECT`/`WITH … SELECT`. Recusa `;` no meio da consulta, escrita (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `INTO`…), DDL, `EXEC`, `xp_`/`sp_`, `OPENROWSET`/`OPENQUERY`, `WAITFOR`, `SET`, `USE` e transações. Comentários e textos entre aspas são ignorados na checagem.
+2. A consulta roda com `READ UNCOMMITTED` (não segura lock em produção), `SET ROWCOUNT 500` e é cancelada depois de 30 s.
+
+Mesmo assim, **conecte com um login só-leitura** (`db_datareader`): o validador é a segunda linha de defesa, não a primeira.
+
+**O que sai da rede.** A pergunta, nomes de bancos, tabelas e colunas, e até **50 linhas** de cada resultado (textos cortados em 200 caracteres) vão para o provedor da LLM. Não use em bancos com dado que não pode sair da empresa.
+
+**Provedor.** Escolhido por `LLM_PROVIDER` ([seção 3](#variáveis-de-ambiente)). **O que está em uso é o Cohere** (`LLM_PROVIDER=cohere`, modelo `command-a-plus-05-2026`, com Trial key gratuita e sem cartão). Esse modelo recusa o parâmetro `tool_choice` (erro 400), por isso o cliente não o envia. Na rede da CSN (firewall Fortinet), testado em 10/11/2026: **passam** Cohere, Cerebras, SambaNova, Mistral, OpenAI e Anthropic, mas Mistral e Cerebras pedem plano pago ou cartão para gerar a chave. **Não passam** o Groq (túnel recusado), o GitHub Models (o proxy responde "200 OK" em texto puro no lugar da LLM, e o sistema mostra "a rede interceptou a chamada") e o Gemini. Na rede da empresa, o Node só sai para a internet pelo proxy, e `lib/ai/llm.ts` ativa o `HTTPS_PROXY` do ambiente para isso (localhost fica fora do proxy).
+
+**Limites gratuitos (aproximados).** A Trial key do Cohere dá cerca de 1.000 chamadas por mês, o que rende de 250 a 500 perguntas. Ao estourar, aparece "Limite de uso … atingido".
+
 ---
 
 ## 7. Regras de negócio: tabela de referência
@@ -629,6 +658,7 @@ Todas as rotas recebem e devolvem JSON.
 | `/api/history/:id` | GET | — | `{ok, data, label}` |
 | `/api/history/:id` | PATCH | `{label}` | `{ok}` |
 | `/api/history/:id` | DELETE | — | `{ok}` |
+| `/api/chat` | POST | `{server, authMode, user, password, database?, scan?, messages[{role, content, consultas?}]}` | `{ok, resposta, consultas[{banco, sql, linhas?, erro?}]}`. **400** sem servidor ou pergunta, **503** LLM sem chave/configuração, **502** falha da LLM |
 
 `force: true` ignora o cache (não ignora a trava).
 
@@ -643,6 +673,7 @@ Todas as rotas recebem e devolvem JSON.
 - **Autenticação Windows:** qualquer usuário do app age com a conta Windows do processo do servidor. Rode o app com uma conta de privilégio mínimo (`VIEW SERVER STATE` + leitura).
 - **Textos de query podem conter dados sensíveis** (literais com CPF, e-mail etc.). Trate o `historico.db` e os JSON exportados como dados internos.
 - Nomes de banco escolhidos na tela chegam ao SQL **como parâmetros**, sem concatenação. Nos comandos sugeridos, nomes são escapados (`]]`, `''`).
+- **Assistente LLM** ([6.10](#610-pergunte-ao-banco-assistente-llm)): envia pergunta, esquema e amostras de resultado para um provedor externo. Ele só lê, mas use com um login `db_datareader`.
 - Conexões sem TLS (`encrypt: false`). Em rede não confiável, avalie habilitar criptografia em `lib/db/connection.ts`.
 
 ---

@@ -158,4 +158,5 @@ export type TabKey =
   | "conns"
   | "live"
   | "integrity"
-  | "history";
+  | "history"
+  | "chat";
