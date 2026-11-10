@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   LayoutGrid,
   Turtle,
@@ -37,6 +37,7 @@ import { useSlowQueryWatch } from "@/hooks/useSlowQueryWatch";
 import { useSidebar } from "@/hooks/useSidebar";
 import { useTheme } from "@/hooks/useTheme";
 import type { ConnFormValues, ScanResult, TabKey } from "@/lib/types";
+import { summarizeScan, uptimeDays } from "@/lib/rules";
 
 const DEFAULT_CONN: ConnFormValues = {
   // Instância usada no dia a dia — vem preenchida pra não digitar a cada abertura.
@@ -151,10 +152,16 @@ export default function Home() {
     setModal({ title, content: text });
   }
 
+  const summary = useMemo(() => (result ? summarizeScan(result) : null), [result]);
+  const recoveryModels = useMemo(
+    () => Object.fromEntries((result?.integrity ?? []).map((r) => [r.database_name, r.recovery_model])),
+    [result]
+  );
+
   const tabs: TabDef[] = [
     { key: "overview", label: "Visão Geral", icon: LayoutGrid },
-    { key: "slow", label: "Queries Lentas", icon: Turtle, count: result?.slow_queries.length, alert: true },
-    { key: "missing", label: "Índices Ausentes", icon: Search, count: result?.missing_indexes.length, alert: true },
+    { key: "slow", label: "Queries Lentas", icon: Turtle, count: summary?.slow_over_threshold, alert: true },
+    { key: "missing", label: "Índices Ausentes", icon: Search, count: summary?.missing_high, alert: true },
     { key: "unused", label: "Índices Não Usados", icon: Trash2, count: result?.unused_indexes.length },
     { key: "space", label: "Espaço", icon: HardDrive },
     { key: "conns", label: "Conexões", icon: Link2, count: result?.connections.length },
@@ -163,7 +170,7 @@ export default function Home() {
       key: "integrity",
       label: "Integridade",
       icon: ShieldCheck,
-      count: result?.integrity.filter((r) => r.status !== "OK").length,
+      count: summary?.integrity_alerts,
       alert: true,
     },
     { key: "history", label: "Histórico", icon: ClipboardList },
@@ -245,9 +252,15 @@ export default function Home() {
                   {activeTab === "missing" && (
                     <MissingIndexesTab rows={result.missing_indexes} onShowQuery={showQuery} />
                   )}
-                  {activeTab === "unused" && <UnusedIndexesTab rows={result.unused_indexes} />}
+                  {activeTab === "unused" && (
+                    <UnusedIndexesTab rows={result.unused_indexes} uptimeDays={uptimeDays(result)} />
+                  )}
                   {activeTab === "space" && (
-                    <TableSpaceTab dbSizes={result.db_sizes} tableSpace={result.table_space} />
+                    <TableSpaceTab
+                      dbSizes={result.db_sizes}
+                      tableSpace={result.table_space}
+                      recoveryModels={recoveryModels}
+                    />
                   )}
                   {activeTab === "conns" && <ConnectionsTab rows={result.connections} onShowQuery={showQuery} />}
                   {activeTab === "integrity" && <IntegrityTab rows={result.integrity} />}

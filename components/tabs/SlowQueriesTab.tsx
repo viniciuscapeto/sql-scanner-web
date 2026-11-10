@@ -3,18 +3,13 @@
 import { useMemo, type ReactNode } from "react";
 import { Search, CircleDot } from "lucide-react";
 import DataTable, { type Column } from "@/components/DataTable";
-import Badge from "@/components/Badge";
+import Badge, { severityColor } from "@/components/Badge";
 import CodeSnip from "@/components/CodeSnip";
 import SlowWatchBanner from "@/components/SlowWatchBanner";
 import type { SlowMatch } from "@/hooks/useSlowQueryWatch";
 import type { SlowQuery } from "@/lib/types";
 import { normalizeSql, fmtDec } from "@/lib/format";
-
-function severity(ms: number): "red" | "warn" | "ok" {
-  if (ms > 5000) return "red";
-  if (ms > 1000) return "warn";
-  return "ok";
-}
+import { RULES, fmtServerDate, isSlow, slowMatchText, slowSeverity } from "@/lib/rules";
 
 function fmtDuration(sec: number): string {
   if (sec < 60) return `${sec}s`;
@@ -38,18 +33,24 @@ export default function SlowQueriesTab({
   // quanto tempo. Reflete automaticamente a cada novo ciclo do polling.
   const runningByQuery = useMemo(() => {
     const map = new Map<string, SlowMatch>();
-    for (const m of slowMatches) map.set(normalizeSql(m.query_text), m);
+    for (const m of slowMatches) {
+      const k = normalizeSql(m.query_text);
+      const prev = map.get(k);
+      if (!prev || m.elapsed_sec > prev.elapsed_sec) map.set(k, m);
+    }
     return map;
   }, [slowMatches]);
+  const runningFor = (r: SlowQuery) => runningByQuery.get(normalizeSql(slowMatchText(r)));
+  const overThreshold = rows.filter(isSlow).length;
 
   const columns: Column<SlowQuery>[] = [
     {
       key: "running",
       header: "Agora",
       width: 130,
-      sortValue: (r) => runningByQuery.get(normalizeSql(r.query_text))?.elapsed_sec ?? -1,
+      sortValue: (r) => runningFor(r)?.elapsed_sec ?? -1,
       render: (r) => {
-        const match = runningByQuery.get(normalizeSql(r.query_text));
+        const match = runningFor(r);
         if (!match) return <span className="text-muted">-</span>;
         return (
           <span
@@ -70,11 +71,11 @@ export default function SlowQueriesTab({
     },
     {
       key: "avg_elapsed_ms",
-      header: "Avg Elapsed (ms)",
+      header: "Média (ms)",
       align: "right",
       sortValue: (r) => r.avg_elapsed_ms,
       render: (r) => (
-        <Badge color={severity(r.avg_elapsed_ms)}>{fmtDec(r.avg_elapsed_ms)}</Badge>
+        <Badge color={severityColor(slowSeverity(r.avg_elapsed_ms))}>{fmtDec(r.avg_elapsed_ms)}</Badge>
       ),
     },
     {
@@ -110,6 +111,13 @@ export default function SlowQueriesTab({
       render: (r) => fmtDec(r.total_elapsed_ms),
     },
     {
+      key: "last_execution_time",
+      header: "Última execução",
+      mono: true,
+      sortValue: (r) => r.last_execution_time ?? "",
+      render: (r) => fmtServerDate(r.last_execution_time),
+    },
+    {
       key: "query_text",
       header: "Query",
       width: 380,
@@ -123,7 +131,9 @@ export default function SlowQueriesTab({
               <>
                 <Search size={15} /> {r.database_name} — query lenta
               </>,
-              r.query_text
+              r.batch_text && r.batch_text !== r.query_text
+                ? `${r.query_text}\n\n-- lote/procedure completo --\n${r.batch_text}`
+                : r.query_text
             );
           }}
         />
@@ -133,10 +143,15 @@ export default function SlowQueriesTab({
 
   return (
     <div>
-      <div className="mb-3.5 flex items-center gap-2">
+      <div className="mb-1 flex flex-wrap items-center gap-2">
         <span className="font-display text-lg font-bold uppercase tracking-wide">Queries com maior custo</span>
         <span className="text-[11px] font-normal text-muted">clique nas colunas para ordenar</span>
       </div>
+      <p className="mb-3.5 text-[12px] text-muted">
+        As {RULES.scan.topSlowQueries} queries que mais consumiram tempo no total desde que entraram no cache de
+        planos. {overThreshold} delas têm média ≥ {RULES.slow.warnMs.toLocaleString("pt-BR")} ms por execução (lentas);
+        as demais estão aqui pelo volume de execuções.
+      </p>
       <SlowWatchBanner matches={slowMatches} />
       <DataTable
         columns={columns}
@@ -146,7 +161,7 @@ export default function SlowQueriesTab({
         // Rodando agora sobe pro topo, e entre as rodando a que está há mais tempo
         // rodando fica na frente — independe de qual coluna a pessoa escolher pra
         // ordenar o restante da tabela.
-        pin={(r) => runningByQuery.get(normalizeSql(r.query_text))?.elapsed_sec ?? null}
+        pin={(r) => runningFor(r)?.elapsed_sec ?? null}
         emptyMessage="Nenhuma query lenta identificada."
       />
     </div>

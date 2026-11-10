@@ -1,89 +1,125 @@
 "use client";
 
-import { CheckCircle2, AlertTriangle, XCircle, Clock, ShieldCheck, Lightbulb } from "lucide-react";
+import { CheckCircle2, AlertTriangle, XCircle, Clock, ShieldCheck, Lightbulb, Hourglass } from "lucide-react";
 import DataTable, { type Column } from "@/components/DataTable";
-import Badge from "@/components/Badge";
+import Badge, { severityColor } from "@/components/Badge";
 import SuggestionPanel, { type SuggestionItem } from "@/components/SuggestionPanel";
 import type { UnusedIndex } from "@/lib/types";
 import { fmtDec } from "@/lib/format";
+import { RULES, unusedRecommendation, unusedSizeSeverity } from "@/lib/rules";
 
-function sizeSeverity(mb: number): "red" | "warn" | "ok" {
-  if (mb > 100) return "red";
-  if (mb > 10) return "warn";
-  return "ok";
-}
+const U = RULES.unused;
+const n = (v: number) => v.toLocaleString("pt-BR");
 
-function recommendation(updates: number): { label: string; icon: typeof CheckCircle2; color: "ok" | "warn" | "red" } {
-  if (updates <= 1000) return { label: "Remover", icon: CheckCircle2, color: "ok" };
-  if (updates <= 10000) return { label: "Avaliar", icon: AlertTriangle, color: "warn" };
-  return { label: "Manter", icon: XCircle, color: "red" };
-}
+const REC_ICON = { critical: XCircle, warn: AlertTriangle, ok: CheckCircle2, neutral: Hourglass } as const;
 
-export default function UnusedIndexesTab({ rows }: { rows: UnusedIndex[] }) {
-  const highUpdate = rows.filter((r) => r.user_updates > 10000);
-  const safeDrop = rows.filter((r) => r.user_updates <= 1000);
-  const mediumRisk = rows.filter((r) => r.user_updates > 1000 && r.user_updates <= 10000);
+export default function UnusedIndexesTab({ rows, uptimeDays }: { rows: UnusedIndex[]; uptimeDays: number | null }) {
+  const withRec = rows.map((r) => ({ r, rec: unusedRecommendation(r, uptimeDays) }));
+  const count = (s: string) => withRec.filter((x) => x.rec.severity === s).length;
+  const high = count("critical");
+  const medium = count("warn");
+  const low = count("ok");
   const spaceWasted = rows.reduce((s, r) => s + (r.index_size_mb || 0), 0);
   const spaceTxt = spaceWasted >= 1024 ? `${(spaceWasted / 1024).toFixed(2)} GB` : `${Math.round(spaceWasted)} MB`;
 
   const items: SuggestionItem[] = [];
-  if (safeDrop.length > 0) {
+
+  if (uptimeDays === null) {
     items.push({
-      icon: CheckCircle2,
-      text: (
-        <>
-          <strong>Recomendado remover ({safeDrop.length}):</strong> índices com menos de 1.000 updates e zero leituras.
-          Custo de manutenção baixo, sem benefício detectado. Use o botão <strong>Drop</strong> na tabela, mas sempre
-          valide em homologação antes de aplicar em produção.
-        </>
-      ),
-    });
-  }
-  if (mediumRisk.length > 0) {
-    items.push({
-      icon: AlertTriangle,
+      icon: Clock,
       tone: "warn",
       text: (
         <>
-          <strong>Avaliar com cuidado ({mediumRisk.length}):</strong> entre 1.000 e 10.000 updates — índices que custam
-          escrita mas não ajudam em leituras. Verifique relatórios mensais/sazonais antes de remover, pois as DMVs
-          resetam no restart.
+          <strong>Tempo ligado desconhecido:</strong> esta varredura não registrou há quanto tempo o SQL Server está
+          no ar (varredura antiga ou sem permissão em <code>sys.dm_os_sys_info</code>). Confirme antes de remover:
+          as estatísticas de uso zeram a cada restart.
+        </>
+      ),
+    });
+  } else if (uptimeDays < U.minUptimeDays) {
+    items.push({
+      icon: Hourglass,
+      tone: "critical",
+      text: (
+        <>
+          <strong>Ainda não dá para concluir:</strong> o SQL Server está ligado há {fmtDec(uptimeDays, 1)} dia(s) —
+          menos de {U.minUptimeDays}. As estatísticas de uso zeram no restart, então todos os índices aparecem como
+          &quot;Aguardar&quot;. Varra de novo depois de pelo menos {U.reliableUptimeDays} dias de uso normal.
+        </>
+      ),
+    });
+  } else if (uptimeDays < U.reliableUptimeDays) {
+    items.push({
+      icon: Clock,
+      tone: "warn",
+      text: (
+        <>
+          <strong>Evidência parcial:</strong> SQL Server ligado há {fmtDec(uptimeDays, 1)} dias. Um índice usado só
+          no fechamento mensal pode ainda não ter sido lido — confira rotinas mensais antes de remover.
+        </>
+      ),
+    });
+  } else {
+    items.push({
+      icon: Clock,
+      text: (
+        <>
+          <strong>Janela de observação:</strong> SQL Server ligado há {fmtDec(uptimeDays, 1)} dias — tempo
+          suficiente para cobrir ao menos um ciclo mensal. Rotinas trimestrais/anuais ainda podem não ter rodado.
         </>
       ),
     });
   }
-  if (highUpdate.length > 0) {
+
+  if (high > 0) {
     items.push({
       icon: XCircle,
       tone: "critical",
       text: (
         <>
-          <strong>Não remover agora ({highUpdate.length}):</strong> acima de 10.000 updates — atualizados com
-          frequência. Mesmo sem leituras nas DMVs, o servidor pode ter reiniciado recentemente. Monitore por mais
-          tempo antes de decidir.
+          <strong>Remover primeiro ({high}):</strong> zero leituras e mais de {n(U.highUpdates)} atualizações ou mais
+          de {n(U.sizeCriticalMb)} MB. Cada INSERT/UPDATE/DELETE na tabela paga para manter esse índice, e ele nunca
+          foi usado para ler — é onde a remoção mais devolve.
+        </>
+      ),
+    });
+  }
+  if (medium > 0) {
+    items.push({
+      icon: AlertTriangle,
+      tone: "warn",
+      text: (
+        <>
+          <strong>Remover ({medium}):</strong> zero leituras, entre {n(U.mediumUpdates)} e {n(U.highUpdates)}{" "}
+          atualizações ou entre {n(U.sizeWarnMb)} e {n(U.sizeCriticalMb)} MB. Custo moderado, sem benefício observado.
+        </>
+      ),
+    });
+  }
+  if (low > 0) {
+    items.push({
+      icon: CheckCircle2,
+      text: (
+        <>
+          <strong>Baixo impacto ({low}):</strong> zero leituras, mas pouca escrita e pouco espaço. Remover dá pouco
+          ganho — trate depois dos de cima.
         </>
       ),
     });
   }
   items.push({
-    icon: Clock,
-    text: (
-      <>
-        <strong>Atenção ao tempo de restart:</strong> as DMVs acumulam dados desde o último restart do SQL Server. Se
-        o servidor reiniciou há poucos dias, índices usados em relatórios mensais podem aparecer erroneamente como
-        &quot;não usados&quot;.
-      </>
-    ),
-  });
-  items.push({
     icon: ShieldCheck,
     text: (
       <>
-        <strong>Boa prática:</strong> antes de dropar, use <code>ALTER INDEX IX_nome ON tabela DISABLE</code> para
-        desabilitar sem remover. Monitore por 30 dias — se nada quebrar, execute o DROP com segurança.
+        <strong>Boa prática:</strong> antes de dropar, use <code>ALTER INDEX [nome] ON [schema].[tabela] DISABLE</code>{" "}
+        para desativar sem perder a definição. Monitore por 30 dias; se nada piorar, execute o DROP. Para voltar atrás,{" "}
+        <code>ALTER INDEX ... REBUILD</code> reativa o índice. Índices usados por hints (<code>WITH (INDEX=...)</code>)
+        ou por FOREIGN KEY em deletes na tabela pai merecem checagem extra.
       </>
     ),
   });
+
+  const recOf = (r: UnusedIndex) => unusedRecommendation(r, uptimeDays);
 
   const columns: Column<UnusedIndex>[] = [
     {
@@ -99,28 +135,36 @@ export default function UnusedIndexesTab({ rows }: { rows: UnusedIndex[] }) {
       key: "user_updates",
       header: "Updates",
       align: "right",
+      mono: true,
       sortValue: (r) => r.user_updates,
-      render: (r) => {
-        const rec = recommendation(r.user_updates);
-        return (
-          <span className="flex items-center justify-end gap-1.5">
-            {r.user_updates.toLocaleString("pt-BR")}
-            <Badge color={rec.color} small>
-              <span className="flex items-center gap-0.5">
-                <rec.icon size={10} />
-                {rec.label}
-              </span>
-            </Badge>
-          </span>
-        );
-      },
+      render: (r) => n(r.user_updates),
     },
     {
       key: "index_size_mb",
       header: "Tamanho (MB)",
       align: "right",
       sortValue: (r) => r.index_size_mb,
-      render: (r) => <Badge color={sizeSeverity(r.index_size_mb)}>{fmtDec(r.index_size_mb)}</Badge>,
+      render: (r) => <Badge color={severityColor(unusedSizeSeverity(r.index_size_mb))}>{fmtDec(r.index_size_mb)}</Badge>,
+    },
+    {
+      key: "recommendation",
+      header: "Recomendação",
+      width: 150,
+      sortValue: (r) => ({ critical: 3, warn: 2, ok: 1, neutral: 0 })[recOf(r).severity],
+      render: (r) => {
+        const rec = recOf(r);
+        const Icon = REC_ICON[rec.severity];
+        return (
+          <span title={rec.reason}>
+            <Badge color={severityColor(rec.severity)}>
+              <span className="flex items-center gap-1">
+                <Icon size={11} />
+                {rec.label}
+              </span>
+            </Badge>
+          </span>
+        );
+      },
     },
   ];
 
@@ -134,10 +178,11 @@ export default function UnusedIndexesTab({ rows }: { rows: UnusedIndex[] }) {
         }
         items={items}
       />
-      <div className="mb-3.5 flex items-center gap-2">
+      <div className="mb-3.5 flex flex-wrap items-center gap-2">
         <span className="font-display text-lg font-bold uppercase tracking-wide">Índices não usados</span>
         <span className="text-[11px] font-normal text-muted">
-          0 seeks + scans + lookups desde o último restart — clique nas colunas para ordenar
+          não clusterizados, sem PK/UNIQUE, com 0 seeks + scans + lookups desde o último restart — até{" "}
+          {RULES.scan.topUnusedIndexesPerDb} por banco
         </span>
       </div>
       <DataTable

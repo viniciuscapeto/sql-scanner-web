@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ClipboardList,
   RefreshCw,
@@ -15,12 +15,17 @@ import {
   Search,
   Link2,
   HardDrive,
+  ShieldAlert,
+  AlertTriangle,
   type LucideIcon,
 } from "lucide-react";
 import HistoryChart, { type ChartPoint } from "@/components/HistoryChart";
 import Badge from "@/components/Badge";
 import type { Theme } from "@/hooks/useTheme";
 import type { ScanResult, ScanSummary } from "@/lib/types";
+import { RULES, type ScanSummaryMetrics } from "@/lib/rules";
+
+const CHART_POINTS = 20;
 
 interface CompareMetric {
   icon: LucideIcon;
@@ -28,12 +33,29 @@ interface CompareMetric {
   a: number;
   b: number;
   unit?: string;
+  /** Aumento não é necessariamente ruim (ex.: número de sessões) — sem cor. */
+  neutral?: boolean;
 }
 
 interface CompareData {
   labelA: string;
   labelB: string;
+  differentServers: boolean;
   metrics: CompareMetric[];
+}
+
+function metricsFor(a: ScanSummaryMetrics, b: ScanSummaryMetrics): CompareMetric[] {
+  return [
+    { icon: Turtle, label: `Queries lentas (≥ ${RULES.slow.warnMs / 1000}s)`, a: a.slow_over_threshold, b: b.slow_over_threshold },
+    { icon: Turtle, label: "Maior média de query (ms)", a: Math.round(a.slow_peak_avg_ms), b: Math.round(b.slow_peak_avg_ms) },
+    { icon: Search, label: "Índices ausentes — alta prioridade", a: a.missing_high, b: b.missing_high },
+    { icon: Search, label: "Índices ausentes — listados", a: a.missing_listed, b: b.missing_listed },
+    { icon: Trash2, label: "Índices não usados", a: a.unused_listed, b: b.unused_listed },
+    { icon: ShieldAlert, label: "Alertas de integridade", a: a.integrity_alerts, b: b.integrity_alerts },
+    { icon: Link2, label: "Sessões bloqueadas", a: a.blocked_sessions, b: b.blocked_sessions },
+    { icon: Link2, label: "Sessões de usuário", a: a.sessions, b: b.sessions, neutral: true },
+    { icon: HardDrive, label: "Tamanho total", a: a.total_size_mb, b: b.total_size_mb, unit: "gb", neutral: true },
+  ];
 }
 
 export default function HistoryTab({
@@ -47,7 +69,7 @@ export default function HistoryTab({
 }) {
   const [scans, setScans] = useState<ScanSummary[]>([]);
   const [loading, setLoading] = useState(true);
-  const [chartPoints, setChartPoints] = useState<ChartPoint[]>([]);
+  const [chartServer, setChartServer] = useState<string>("");
   const [compareIds, setCompareIds] = useState<number[]>([]);
   const [compareData, setCompareData] = useState<CompareData | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -64,20 +86,7 @@ export default function HistoryTab({
       }
       const list: ScanSummary[] = data.scans;
       setScans(list);
-
-      const sample = list.slice(0, 20).reverse();
-      const points = await Promise.all(
-        sample.map(async (s) => {
-          const r = await fetch(`/api/history/${s.id}`).then((x) => x.json());
-          const payload = r.ok ? (r.data as ScanResult) : null;
-          return {
-            scan: s,
-            slowCount: payload?.slow_queries.length ?? 0,
-            missingCount: payload?.missing_indexes.length ?? 0,
-          };
-        })
-      );
-      setChartPoints(points);
+      setChartServer((cur) => cur || list[0]?.server || "");
     } catch (e) {
       showToast((e as Error).message, true);
     } finally {
@@ -89,6 +98,24 @@ export default function HistoryTab({
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const servers = useMemo(() => [...new Set(scans.map((s) => s.server))], [scans]);
+
+  // Um servidor por vez: misturar instâncias diferentes na mesma linha não diz nada.
+  const chartPoints: ChartPoint[] = useMemo(
+    () =>
+      scans
+        .filter((s) => s.server === chartServer && s.summary)
+        .slice(0, CHART_POINTS)
+        .reverse()
+        .map((s) => ({
+          scan: s,
+          slowCount: s.summary!.slow_over_threshold,
+          missingCount: s.summary!.missing_high,
+          blockedCount: s.summary!.blocked_sessions,
+        })),
+    [scans, chartServer]
+  );
 
   async function openScan(id: number) {
     const r = await fetch(`/api/history/${id}`).then((x) => x.json());
@@ -135,27 +162,19 @@ export default function HistoryTab({
     });
   }
 
-  async function compareScans() {
+  function compareScans() {
     if (compareIds.length !== 2) return;
-    const [ra, rb] = await Promise.all(compareIds.map((id) => fetch(`/api/history/${id}`).then((x) => x.json())));
-    if (!ra.ok || !rb.ok) {
-      showToast("Erro ao carregar varreduras", true, XCircle);
+    // A = a mais antiga (id menor), B = a mais recente, independente da ordem do clique.
+    const [a, b] = [...compareIds].sort((x, y) => x - y).map((id) => scans.find((s) => s.id === id));
+    if (!a?.summary || !b?.summary) {
+      showToast("Resumo indisponível para uma das varreduras", true, XCircle);
       return;
     }
-    const a = ra.data as ScanResult;
-    const b = rb.data as ScanResult;
-    const totalA = a.db_sizes.reduce((s, r) => s + r.total_size_mb, 0);
-    const totalB = b.db_sizes.reduce((s, r) => s + r.total_size_mb, 0);
     setCompareData({
-      labelA: ra.label || a.scanned_at,
-      labelB: rb.label || b.scanned_at,
-      metrics: [
-        { icon: Turtle, label: "Queries Lentas", a: a.slow_queries.length, b: b.slow_queries.length },
-        { icon: Search, label: "Índices Ausentes", a: a.missing_indexes.length, b: b.missing_indexes.length },
-        { icon: Trash2, label: "Índices Não Usados", a: a.unused_indexes.length, b: b.unused_indexes.length },
-        { icon: Link2, label: "Conexões", a: a.connections.length, b: b.connections.length },
-        { icon: HardDrive, label: "Tamanho Total", a: totalA, b: totalB, unit: "gb" },
-      ],
+      labelA: a.label || a.scanned_at,
+      labelB: b.label || b.scanned_at,
+      differentServers: a.server !== b.server,
+      metrics: metricsFor(a.summary, b.summary),
     });
   }
 
@@ -176,10 +195,23 @@ export default function HistoryTab({
       </div>
 
       <div className="rounded-[var(--radius-card)] border border-border bg-panel-2 p-4">
-        <div className="mb-3.5 flex items-center gap-2">
+        <div className="mb-3.5 flex flex-wrap items-center gap-2">
           <TrendingUp size={16} />
-          <span className="font-display text-lg font-bold uppercase tracking-wide">Evolução do dia</span>{" "}
-          <span className="text-[11px] font-normal text-muted">queries lentas · índices ausentes</span>
+          <span className="font-display text-lg font-bold uppercase tracking-wide">Evolução</span>{" "}
+          <span className="text-[11px] font-normal text-muted">últimas {CHART_POINTS} varreduras do servidor</span>
+          {servers.length > 0 && (
+            <select
+              value={chartServer}
+              onChange={(e) => setChartServer(e.target.value)}
+              className="ml-auto rounded-md border border-border bg-bg px-2 py-1 font-mono text-xs text-fg outline-none focus:border-accent"
+            >
+              {servers.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
         <HistoryChart points={chartPoints} theme={theme} />
       </div>
@@ -201,6 +233,12 @@ export default function HistoryTab({
           )}
         </div>
 
+        {compareData?.differentServers && (
+          <p className="mb-2 flex items-center gap-1.5 text-xs text-warn">
+            <AlertTriangle size={13} /> As duas varreduras são de servidores diferentes — a variação não indica
+            melhora nem piora.
+          </p>
+        )}
         {compareData && (
           <div className="mb-3 overflow-auto rounded-md border border-border">
             <table className="w-full text-sm">
@@ -217,7 +255,7 @@ export default function HistoryTab({
                   const fmt = (v: number) => (m.unit === "gb" ? `${(v / 1024).toFixed(2)} GB` : v.toLocaleString("pt-BR"));
                   const d = m.b - m.a;
                   const pct = m.a !== 0 ? ((d / m.a) * 100).toFixed(0) : "–";
-                  const color = d > 0 ? "text-critical" : d < 0 ? "text-ok" : "text-muted";
+                  const color = m.neutral || d === 0 ? "text-muted" : d > 0 ? "text-critical" : "text-ok";
                   const arrow = d > 0 ? "▲" : d < 0 ? "▼" : "–";
                   return (
                     <tr key={m.label} className="border-t border-border/60">
@@ -227,7 +265,7 @@ export default function HistoryTab({
                       <td className="px-3 py-2 tabular-nums">{fmt(m.a)}</td>
                       <td className="px-3 py-2 tabular-nums">{fmt(m.b)}</td>
                       <td className={`px-3 py-2 text-xs tabular-nums ${color}`}>
-                        {arrow} {Math.abs(d).toLocaleString("pt-BR")} ({pct}%)
+                        {arrow} {m.unit === "gb" ? fmt(Math.abs(d)) : Math.abs(d).toLocaleString("pt-BR")} ({pct}%)
                       </td>
                     </tr>
                   );

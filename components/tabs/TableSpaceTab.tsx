@@ -6,6 +6,7 @@ import DataTable, { type Column } from "@/components/DataTable";
 import SuggestionPanel, { type SuggestionItem } from "@/components/SuggestionPanel";
 import type { DbSize, TableSpaceRow } from "@/lib/types";
 import { fmtDec } from "@/lib/format";
+import { RULES, isLogHeavy } from "@/lib/rules";
 
 function fmt(mb: number): string {
   if (mb >= 1024) return `${(mb / 1024).toFixed(2)} GB`;
@@ -15,16 +16,22 @@ function fmt(mb: number): string {
 export default function TableSpaceTab({
   dbSizes,
   tableSpace,
+  recoveryModels,
 }: {
   dbSizes: DbSize[];
   tableSpace: Record<string, TableSpaceRow[]>;
+  recoveryModels: Record<string, string>;
 }) {
   // Nenhum banco aberto por padrão — só expande quando a pessoa clica.
   const [openDb, setOpenDb] = useState<string | null>(null);
 
   const maxMb = Math.max(...dbSizes.map((r) => r.total_size_mb), 1);
-  const logHeavy = dbSizes.filter((r) => (r.log_size_mb || 0) > (r.data_size_mb || 0));
-  const bigDbs = dbSizes.filter((r) => r.total_size_mb >= 10240);
+  const logHeavy = dbSizes.filter(isLogHeavy);
+  const logHeavyFull = logHeavy.filter((r) => recoveryModels[r.database_name] !== "SIMPLE");
+  const logHeavySimple = logHeavy.filter((r) => recoveryModels[r.database_name] === "SIMPLE");
+  const bigDbs = dbSizes.filter((r) => r.total_size_mb >= RULES.space.bigDbMb);
+  const names = (list: DbSize[]) =>
+    list.map((r) => `${r.database_name} (${recoveryModels[r.database_name] || "?"}, log ${fmt(r.log_size_mb)})`).join(", ");
 
   const items: SuggestionItem[] = [
     {
@@ -35,15 +42,22 @@ export default function TableSpaceTab({
           <strong>
             Log maior que dados ({logHeavy.length} banco{logHeavy.length !== 1 ? "s" : ""}):
           </strong>{" "}
-          {logHeavy.length > 0 ? (
+          {logHeavy.length === 0 && (
+            <>Nenhum banco com log maior que os dados e acima de {fmt(RULES.space.logHeavyMinMb)}.</>
+          )}
+          {logHeavyFull.length > 0 && (
             <>
-              {logHeavy.map((r) => r.database_name).join(", ")} — indica que o log de transações não está sendo
-              truncado regularmente. Verifique o Recovery Model: bancos em <strong>FULL</strong> precisam de backup de
-              log periódico para truncar. Considere <strong>BACKUP LOG</strong> ou mudar para <strong>SIMPLE</strong>{" "}
-              se não precisar de point-in-time recovery.
+              {names(logHeavyFull)} — em <strong>FULL</strong>/<strong>BULK_LOGGED</strong> o log só é liberado por{" "}
+              <strong>BACKUP LOG</strong>. Confira se o job de backup de log está rodando; se não precisar de
+              recuperação point-in-time, avalie mudar para <strong>SIMPLE</strong>.{" "}
             </>
-          ) : (
-            "Nenhum banco com log maior que dados detectado."
+          )}
+          {logHeavySimple.length > 0 && (
+            <>
+              {names(logHeavySimple)} — em <strong>SIMPLE</strong> o log se libera sozinho no checkpoint; log grande
+              aqui indica uma transação longa ou uma carga grande que já passou (confira{" "}
+              <code>log_reuse_wait_desc</code> em <code>sys.databases</code>).
+            </>
           )}
         </>
       ),
@@ -85,7 +99,7 @@ export default function TableSpaceTab({
       tone: "warn",
       text: (
         <>
-          <strong>Bancos acima de 10 GB ({bigDbs.map((r) => `${r.database_name} ${fmt(r.total_size_mb)}`).join(", ")}
+          <strong>Bancos acima de {fmt(RULES.space.bigDbMb)} ({bigDbs.map((r) => `${r.database_name} ${fmt(r.total_size_mb)}`).join(", ")}
           ):</strong> considere particionamento de tabelas muito grandes, arquivamento de dados históricos ou
           filegroups separados para dados frios.
         </>
@@ -110,6 +124,14 @@ export default function TableSpaceTab({
       mono: true,
       sortValue: (r) => r.total_mb,
       render: (r) => fmtDec(r.total_mb),
+    },
+    {
+      key: "used_mb",
+      header: "Usado (MB)",
+      align: "right",
+      mono: true,
+      sortValue: (r) => r.used_mb,
+      render: (r) => fmtDec(r.used_mb),
     },
     {
       key: "data_mb",

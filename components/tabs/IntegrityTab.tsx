@@ -5,10 +5,29 @@ import DataTable, { type Column } from "@/components/DataTable";
 import Badge from "@/components/Badge";
 import SuggestionPanel, { type SuggestionItem } from "@/components/SuggestionPanel";
 import type { IntegrityRow } from "@/lib/types";
+import { RULES, fmtServerDate, integritySeverity } from "@/lib/rules";
+
+function commandsFor(r: IntegrityRow): string[] {
+  const list = r.issues ?? [r.status];
+  const db = r.database_name.replace(/]/g, "]]");
+  const cmds: string[] = [];
+  if (list.some((i) => i.startsWith("Banco não está ONLINE"))) {
+    cmds.push(`SELECT name, state_desc, user_access_desc FROM sys.databases WHERE name = N'${r.database_name.replace(/'/g, "''")}';`);
+  }
+  if (list.some((i) => i.startsWith("Páginas suspeitas") || i.includes("CHECKDB"))) {
+    cmds.push(`DBCC CHECKDB (N'${r.database_name.replace(/'/g, "''")}') WITH NO_INFOMSGS, ALL_ERRORMSGS;`);
+  }
+  if (list.some((i) => i.startsWith("PAGE_VERIFY"))) {
+    cmds.push(`ALTER DATABASE [${db}] SET PAGE_VERIFY CHECKSUM;`);
+  }
+  return cmds;
+}
 
 export default function IntegrityTab({ rows }: { rows: IntegrityRow[] }) {
   const issues = rows.filter((r) => r.status !== "OK");
   const hasIssues = issues.length > 0;
+  const hasCritical = issues.some((r) => integritySeverity(r) === "critical");
+  const tone = hasCritical ? "critical" : hasIssues ? "warn" : "ok";
 
   const items: SuggestionItem[] = [
     {
@@ -21,6 +40,17 @@ export default function IntegrityTab({ rows }: { rows: IntegrityRow[] }) {
           Backup Exec indica que o SQL Server encontrou inconsistências internas durante a verificação de backup. As
           causas mais comuns são: <strong>páginas suspeitas</strong> (corrupção de disco), <strong>PAGE_VERIFY</strong>{" "}
           diferente de CHECKSUM, ou banco não ONLINE.
+        </>
+      ),
+    },
+    {
+      icon: ClipboardList,
+      text: (
+        <>
+          <strong>Como o diagnóstico é decidido (do mais grave ao mais leve):</strong> páginas suspeitas e banco fora
+          de ONLINE são <strong>críticos</strong>; PAGE_VERIFY diferente de CHECKSUM e DBCC CHECKDB sem sucesso há mais
+          de {RULES.integrity.checkdbMaxAgeDays} dias (ou nunca) são <strong>alertas</strong>. A coluna Diagnóstico
+          mostra o mais grave; passe o mouse para ver todos.
         </>
       ),
     },
@@ -90,15 +120,36 @@ export default function IntegrityTab({ rows }: { rows: IntegrityRow[] }) {
       ),
     },
     {
+      key: "last_checkdb",
+      header: "Último CHECKDB",
+      mono: true,
+      sortValue: (r) => (r.checkdb_never ? -1 : (r.checkdb_age_days ?? -2)),
+      render: (r) => {
+        if (r.checkdb_never) return <Badge color="warn">nunca</Badge>;
+        if (!r.last_checkdb) return <span className="text-muted">desconhecido</span>;
+        const late = (r.checkdb_age_days ?? 0) > RULES.integrity.checkdbMaxAgeDays;
+        return <span className={late ? "text-warn" : ""}>{fmtServerDate(r.last_checkdb)}</span>;
+      },
+    },
+    {
       key: "status",
       header: "Diagnóstico",
-      sortValue: (r) => r.status,
-      render: (r) => (
-        <span className={`inline-flex items-center gap-1 ${r.status === "OK" ? "text-ok" : "text-critical"}`}>
-          {r.status === "OK" ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}
-          {r.status === "OK" ? "OK" : r.status}
-        </span>
-      ),
+      width: 240,
+      sortValue: (r) => ({ critical: 2, warn: 1, ok: 0 })[integritySeverity(r)],
+      render: (r) => {
+        const sev = integritySeverity(r);
+        const extra = (r.issues?.length ?? 0) > 1 ? ` (+${r.issues!.length - 1})` : "";
+        return (
+          <span
+            title={r.issues?.join("\n")}
+            className={`inline-flex items-center gap-1 ${sev === "ok" ? "text-ok" : sev === "warn" ? "text-warn" : "text-critical"}`}
+          >
+            {sev === "ok" ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}
+            {r.status}
+            {extra}
+          </span>
+        );
+      },
     },
   ];
 
@@ -113,17 +164,9 @@ export default function IntegrityTab({ rows }: { rows: IntegrityRow[] }) {
               : "Nenhum problema de integridade detectado"}
           </>
         }
-        titleColor={hasIssues ? "var(--color-critical)" : "var(--color-ok)"}
-        bg={
-          hasIssues
-            ? "color-mix(in oklab, var(--color-critical) 8%, transparent)"
-            : "color-mix(in oklab, var(--color-ok) 8%, transparent)"
-        }
-        border={
-          hasIssues
-            ? "color-mix(in oklab, var(--color-critical) 28%, transparent)"
-            : "color-mix(in oklab, var(--color-ok) 25%, transparent)"
-        }
+        titleColor={`var(--color-${tone})`}
+        bg={`color-mix(in oklab, var(--color-${tone}) 8%, transparent)`}
+        border={`color-mix(in oklab, var(--color-${tone}) 28%, transparent)`}
         items={items}
       />
 
@@ -132,9 +175,12 @@ export default function IntegrityTab({ rows }: { rows: IntegrityRow[] }) {
         columns={columns}
         rows={rows}
         rowKey={(r) => r.database_name}
-        defaultSortKey="suspect_pages"
+        defaultSortKey="status"
         emptyMessage="Nenhum dado de integridade coletado."
-        rowClassName={(r) => (r.status !== "OK" ? "bg-critical/10" : "")}
+        rowClassName={(r) => {
+          const sev = integritySeverity(r);
+          return sev === "critical" ? "bg-critical/10" : sev === "warn" ? "bg-warn/10" : "";
+        }}
       />
 
       {hasIssues && (
@@ -145,10 +191,10 @@ export default function IntegrityTab({ rows }: { rows: IntegrityRow[] }) {
           {issues.map((r) => (
             <div key={r.database_name} className="mb-2.5">
               <div className="mb-1 flex items-center gap-1.5 text-[11px] text-muted">
-                <Package size={12} /> {r.database_name} — {r.status}
+                <Package size={12} /> {r.database_name} — {(r.issues ?? [r.status]).join(" · ")}
               </div>
-              <div className="rounded border border-border bg-bg px-3 py-2 font-mono text-[11px] text-accent">
-                DBCC CHECKDB (&apos;{r.database_name}&apos;) WITH NO_INFOMSGS, ALL_ERRORMSGS;
+              <div className="whitespace-pre-wrap rounded border border-border bg-bg px-3 py-2 font-mono text-[11px] text-accent">
+                {commandsFor(r).join("\n")}
               </div>
             </div>
           ))}

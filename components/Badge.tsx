@@ -1,4 +1,12 @@
+import type { Severity } from "@/lib/rules";
+
 export type BadgeColor = "red" | "warn" | "ok" | "blue";
+
+export function severityColor(s: Severity | "neutral"): BadgeColor {
+  if (s === "critical") return "red";
+  if (s === "neutral") return "blue";
+  return s;
+}
 
 const COLOR_CLASS: Record<BadgeColor, string> = {
   red: "bg-critical/15 text-critical",

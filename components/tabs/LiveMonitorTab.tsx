@@ -8,6 +8,7 @@ import Badge from "@/components/Badge";
 import CodeSnip from "@/components/CodeSnip";
 import { useLiveMonitor } from "@/hooks/useLiveMonitor";
 import type { ConnFormValues, LiveSession } from "@/lib/types";
+import { RULES, isBlocked } from "@/lib/rules";
 
 export default function LiveMonitorTab({
   conn,
@@ -17,8 +18,9 @@ export default function LiveMonitorTab({
   onShowQuery: (title: ReactNode, text: string) => void;
 }) {
   const [running, setRunning] = useState(false);
-  const { sessions, blockedCount, error } = useLiveMonitor(conn, running);
-  const blocked = sessions.filter((s) => s.blocking_session_id > 0);
+  const { sessions, blockedCount, headBlockers, error } = useLiveMonitor(conn, running);
+  const blocked = sessions.filter(isBlocked);
+  const isHead = (id: number) => headBlockers.includes(id);
 
   const columns: Column<LiveSession>[] = [
     {
@@ -26,9 +28,15 @@ export default function LiveMonitorTab({
       header: "Session ID",
       align: "right",
       sortValue: (r) => r.session_id,
-      render: (r) => <Badge color={r.blocking_session_id > 0 ? "red" : "blue"}>{r.session_id}</Badge>,
+      render: (r) => (
+        <span className="inline-flex items-center gap-1" title={isHead(r.session_id) ? "Bloqueador-raiz" : undefined}>
+          {isHead(r.session_id) && <AlertTriangle size={11} className="text-warn" />}
+          <Badge color={isBlocked(r) ? "red" : isHead(r.session_id) ? "warn" : "blue"}>{r.session_id}</Badge>
+        </span>
+      ),
     },
     { key: "database_name", header: "Banco", sortValue: (r) => r.database_name, render: (r) => r.database_name },
+    { key: "status", header: "Status", sortValue: (r) => r.status, render: (r) => r.status },
     { key: "login_name", header: "Login", sortValue: (r) => r.login_name, render: (r) => r.login_name },
     { key: "host_name", header: "Host", sortValue: (r) => r.host_name, render: (r) => r.host_name },
     {
@@ -59,7 +67,7 @@ export default function LiveMonitorTab({
       align: "right",
       sortValue: (r) => r.blocking_session_id,
       render: (r) =>
-        r.blocking_session_id > 0 ? <Badge color="red">{r.blocking_session_id}</Badge> : <span className="text-muted">-</span>,
+        isBlocked(r) ? <Badge color="red">{r.blocking_session_id}</Badge> : <span className="text-muted">-</span>,
     },
     {
       key: "current_query",
@@ -75,9 +83,9 @@ export default function LiveMonitorTab({
             onShowQuery(
               <>
                 <Search size={15} /> SPID {r.session_id}
-                {r.blocking_session_id ? ` (bloqueado por ${r.blocking_session_id})` : ""}
+                {isBlocked(r) ? ` (bloqueado por ${r.blocking_session_id})` : ""}
               </>,
-              r.blocking_session_id ? `${r.current_query}\n\n-- query do bloqueador --\n${r.blocker_query}` : r.current_query
+              isBlocked(r) ? `${r.current_query}\n\n-- query do bloqueador --\n${r.blocker_query}` : r.current_query
             );
           }}
         />
@@ -96,7 +104,9 @@ export default function LiveMonitorTab({
               ● {running ? "ao vivo" : "parado"}
             </span>
           </div>
-          <p className="text-xs text-muted">Atualiza automaticamente e destaca bloqueios em tempo real</p>
+          <p className="text-xs text-muted">
+            Atualiza a cada {RULES.live.pollMs / 1000}s e destaca bloqueios em tempo real — não depende da varredura
+          </p>
         </div>
         <button
           onClick={() => setRunning((r) => !r)}
@@ -129,14 +139,18 @@ export default function LiveMonitorTab({
       )}
 
       {running && (
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-3 gap-4">
           <div className="rounded-[var(--radius-card)] border border-border bg-panel-2 p-4">
             <div className="font-display text-2xl font-bold tabular-nums text-accent">{sessions.length}</div>
-            <div className="mt-1 text-[11px] uppercase tracking-wide text-muted">Sessões ativas</div>
+            <div className="mt-1 text-[11px] uppercase tracking-wide text-muted">Sessões de usuário</div>
           </div>
           <div className="rounded-[var(--radius-card)] border border-border bg-panel-2 p-4">
             <div className="font-display text-2xl font-bold tabular-nums text-critical">{blockedCount}</div>
             <div className="mt-1 text-[11px] uppercase tracking-wide text-muted">Bloqueadas agora</div>
+          </div>
+          <div className="rounded-[var(--radius-card)] border border-border bg-panel-2 p-4">
+            <div className="font-display text-2xl font-bold tabular-nums text-warn">{headBlockers.length}</div>
+            <div className="mt-1 text-[11px] uppercase tracking-wide text-muted">Bloqueadores-raiz</div>
           </div>
         </div>
       )}
@@ -182,11 +196,20 @@ export default function LiveMonitorTab({
                         <AlertTriangle size={13} /> <strong>Bloqueador:</strong> Session{" "}
                         <Badge color="warn">{s.blocking_session_id}</Badge> — {s.blocker_login || "?"} @{" "}
                         {s.blocker_host || "?"} ({s.blocker_database || "?"})
+                        {isHead(s.blocking_session_id) && <strong className="ml-1 text-warn">· bloqueador-raiz</strong>}
                       </span>
                     </div>
+                    {s.blocker_idle && (
+                      <div className="mt-1.5 text-xs text-warn">
+                        O bloqueador está ocioso (sem comando em execução) — provavelmente uma transação aberta que não
+                        recebeu COMMIT/ROLLBACK. A query abaixo é o último comando que ele enviou.
+                      </div>
+                    )}
                     {s.blocker_query && (
                       <>
-                        <div className="mb-1.5 mt-1.5 text-xs text-muted">Query do bloqueador:</div>
+                        <div className="mb-1.5 mt-1.5 text-xs text-muted">
+                          {s.blocker_idle ? "Último comando do bloqueador:" : "Query do bloqueador:"}
+                        </div>
                         <CodeSnip
                           text={s.blocker_query}
                           onClick={() =>
@@ -213,7 +236,7 @@ export default function LiveMonitorTab({
       )}
 
       <div>
-        <div className="mb-2 font-display text-lg font-bold uppercase tracking-wide">Todas as sessões ativas</div>
+        <div className="mb-2 font-display text-lg font-bold uppercase tracking-wide">Todas as sessões de usuário</div>
         {!running ? (
           <p className="flex items-center gap-1 text-sm text-muted">
             Clique em <Play size={13} className="inline" /> Iniciar para começar o monitoramento.
@@ -225,7 +248,7 @@ export default function LiveMonitorTab({
             rowKey={(r, i) => `${r.session_id}-${i}`}
             defaultSortKey="elapsed_sec"
             emptyMessage="Nenhuma sessão de usuário ativa no momento."
-            rowClassName={(r) => (r.blocking_session_id > 0 ? "bg-critical/10" : "")}
+            rowClassName={(r) => (isBlocked(r) ? "bg-critical/10" : "")}
           />
         )}
       </div>

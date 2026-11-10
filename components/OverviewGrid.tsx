@@ -2,6 +2,7 @@
 
 import type { ScanResult, TabKey } from "@/lib/types";
 import { fmtDec } from "@/lib/format";
+import { RULES, integritySeverity, isBlocked, slowSeverity, summarizeScan, topMissing } from "@/lib/rules";
 
 function formatMb(mb: number): string {
   if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
@@ -53,18 +54,18 @@ interface Card {
 }
 
 export default function OverviewGrid({ result, onNavigate }: { result: ScanResult; onNavigate: (key: TabKey) => void }) {
-  const blocked = result.connections.filter((c) => c.blocking_session_id > 0);
-  const totalSpaceMb = result.db_sizes.reduce((acc, d) => acc + d.total_size_mb, 0);
-  const dbCount = Object.keys(result.table_space).length;
+  const s = summarizeScan(result);
+  const blocked = result.connections.filter(isBlocked);
   const integrityIssues = result.integrity.filter((r) => r.status !== "OK");
-  const topMissing = result.missing_indexes[0]; // varredura já devolve ordenado por score
-  const worstSlow = result.slow_queries[0];
+  const integrityCritical = integrityIssues.some((r) => integritySeverity(r) === "critical");
+  const best = topMissing(result.missing_indexes);
+  const worstSlow = result.slow_queries.reduce<(typeof result.slow_queries)[number] | undefined>(
+    (w, q) => (!w || q.avg_elapsed_ms > w.avg_elapsed_ms ? q : w),
+    undefined
+  );
+  const slowCritical = worstSlow ? slowSeverity(worstSlow.avg_elapsed_ms) === "critical" : false;
 
-  const topMissingWhere = topMissing
-    ? topMissing.table_name
-      ? `${topMissing.database_name}.${topMissing.table_name}`
-      : topMissing.database_name
-    : undefined;
+  const bestWhere = best ? (best.table_name ? `${best.database_name}.${best.table_name}` : best.database_name) : undefined;
 
   const cards: Card[] = [
     {
@@ -73,7 +74,7 @@ export default function OverviewGrid({ result, onNavigate }: { result: ScanResul
       value: String(blocked.length),
       foot: blocked[0]
         ? `Sessão ${blocked[0].session_id} travada pela ${blocked[0].blocking_session_id} em ${blocked[0].database_name}`
-        : "Nenhuma sessão travando outra agora",
+        : "Nenhuma sessão travando outra no momento da varredura",
       tone: blocked.length > 0 ? "critical" : "ok",
       urgency: blocked.length > 0 ? 4 : 0,
       goTo: "conns",
@@ -82,35 +83,40 @@ export default function OverviewGrid({ result, onNavigate }: { result: ScanResul
       key: "integrity",
       label: "Integridade",
       value: integrityIssues.length > 0 ? `${integrityIssues.length} alerta(s)` : "OK",
-      foot: integrityIssues[0] ? `Problema em ${integrityIssues[0].database_name} (${integrityIssues[0].status})` : "Nenhum problema encontrado",
-      tone: integrityIssues.length > 0 ? "critical" : "ok",
-      urgency: integrityIssues.length > 0 ? 4 : 0,
+      foot: integrityIssues[0]
+        ? `${integrityIssues[0].database_name}: ${integrityIssues[0].status}`
+        : "Nenhum problema encontrado",
+      tone: integrityCritical ? "critical" : integrityIssues.length > 0 ? "warn" : "ok",
+      urgency: integrityCritical ? 4 : integrityIssues.length > 0 ? 2 : 0,
       goTo: "integrity",
     },
     {
       key: "missing",
       label: "Índices ausentes",
-      value: String(result.missing_indexes.length),
-      foot: topMissing ? `Maior ganho: ${topMissingWhere} (${formatBig(topMissing.improvement_score)})` : "Nenhum sugerido",
-      tone: topMissing && topMissing.improvement_score > 100000 ? "critical" : result.missing_indexes.length > 0 ? "warn" : "ok",
-      urgency: topMissing && topMissing.improvement_score > 100000 ? 3 : result.missing_indexes.length > 0 ? 1 : 0,
+      value: String(s.missing_listed),
+      foot: best
+        ? `${s.missing_high} de alta prioridade · maior ganho: ${bestWhere} (${formatBig(best.improvement_score)})`
+        : "Nenhum sugerido",
+      tone: s.missing_high > 0 ? "critical" : s.missing_listed > 0 ? "warn" : "ok",
+      urgency: s.missing_high > 0 ? 3 : s.missing_listed > 0 ? 1 : 0,
       goTo: "missing",
     },
     {
       key: "slow",
-      label: "Queries lentas",
-      value: String(result.slow_queries.length),
+      label: `Queries lentas (≥ ${RULES.slow.warnMs / 1000}s)`,
+      value: String(s.slow_over_threshold),
       foot: worstSlow
-        ? `Pico: ${fmtDec(worstSlow.avg_elapsed_ms)}ms em ${worstSlow.database_name}`
-        : "Nenhuma acima do limite",
-      tone: result.slow_queries.length > 0 ? "warn" : "ok",
-      urgency: result.slow_queries.length > 20 ? 2 : result.slow_queries.length > 0 ? 1 : 0,
+        ? `Maior média: ${fmtDec(worstSlow.avg_elapsed_ms)} ms em ${worstSlow.database_name} · ${s.slow_listed} no ranking`
+        : "Nenhuma query no cache de planos",
+      tone: slowCritical ? "critical" : s.slow_over_threshold > 0 ? "warn" : "ok",
+      urgency: slowCritical ? 3 : s.slow_over_threshold > 0 ? 1 : 0,
       goTo: "slow",
     },
     {
       key: "unused",
       label: "Índices não usados",
-      value: String(result.unused_indexes.length),
+      value: String(s.unused_listed),
+      foot: s.unused_listed > 0 ? `${formatMb(s.unused_mb)} ocupados` : undefined,
       tone: "accent2",
       urgency: 0,
       goTo: "unused",
@@ -118,17 +124,18 @@ export default function OverviewGrid({ result, onNavigate }: { result: ScanResul
     {
       key: "space",
       label: "Espaço total",
-      value: formatMb(totalSpaceMb),
-      foot: `${dbCount} banco(s) varrido(s)`,
+      value: formatMb(s.total_size_mb),
+      foot: "dados + log dos bancos selecionados",
       tone: "accent2",
       urgency: 0,
       goTo: "space",
     },
-    { key: "dbs", label: "Bancos varridos", value: String(dbCount), tone: "accent", urgency: 0, goTo: "space" },
+    { key: "dbs", label: "Bancos analisados", value: String(s.dbs_scanned), tone: "accent", urgency: 0, goTo: "space" },
     {
       key: "conns",
-      label: "Conexões ativas",
-      value: String(result.connections.length),
+      label: "Sessões de usuário",
+      value: String(s.sessions),
+      foot: `${s.running_sessions} executando agora`,
       tone: "accent",
       urgency: 0,
       goTo: "conns",

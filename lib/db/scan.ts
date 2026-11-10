@@ -1,16 +1,21 @@
+import { createHash } from "node:crypto";
+import type sql from "mssql";
 import { getConnection, type AuthMode } from "./connection";
 import {
-  SLOW_QUERIES_SQL,
-  MISSING_INDEXES_SQL,
+  slowQueriesSql,
+  missingIndexesSql,
   TABLE_SPACE_SQL,
   DB_SIZE_SQL,
   INTEGRITY_SQL,
   CONNECTIONS_SQL,
   UNUSED_INDEXES_SQL,
-  LIST_DATABASES_UNORDERED_SQL,
+  SERVER_INFO_SQL,
+  DATABASE_STATES_SQL,
 } from "./queries";
 import { saveScan } from "./history";
 import { safeFloat, safeInt } from "../format";
+import { RULES, buildIndexDdl, integrityIssues } from "../rules";
+import type { ScanResult } from "../types";
 
 export interface ScanParams {
   server: string;
@@ -21,20 +26,8 @@ export interface ScanParams {
   force?: boolean;
 }
 
-export interface ScanResult {
-  slow_queries: Record<string, unknown>[];
-  missing_indexes: Record<string, unknown>[];
-  unused_indexes: Record<string, unknown>[];
-  table_space: Record<string, Record<string, unknown>[]>;
-  db_sizes: Record<string, unknown>[];
-  connections: Record<string, unknown>[];
-  integrity: Record<string, unknown>[];
-  scanned_at: string;
-  errors: string[];
-  from_cache: boolean;
-}
-
 export class ScanInProgressError extends Error {}
+export class ScanConnectionError extends Error {}
 
 function formatScannedAt(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -43,29 +36,43 @@ function formatScannedAt(d: Date): string {
   )}:${pad(d.getSeconds())}`;
 }
 
-// ── Cache/lock de scan ──────────────────────────────────────────────────────
-// Processo Node único (self-hosted, não serverless) — mesmo comportamento do
-// _scan_lock/_scan_cache do launcher.py: evita rodar duas varreduras em
-// paralelo e reaproveita resultado recente para os mesmos parâmetros.
-let scanInProgress = false;
-const scanCache: { key: string | null; result: ScanResult | null; ts: number } = {
-  key: null,
-  result: null,
-  ts: 0,
-};
-const SCAN_CACHE_TTL_MS = 20_000;
+const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 
-function scanCacheKey(server: string, authMode: AuthMode, user: string, databases: string[]): string {
-  return JSON.stringify({ server, authMode, user, databases: [...databases].sort() });
+// Processo Node único (self-hosted, não serverless): o lock impede duas varreduras em
+// paralelo nesta instância do app e o cache reaproveita o resultado recente.
+let scanInProgress = false;
+const scanCache: { key: string | null; result: ScanResult | null; ts: number } = { key: null, result: null, ts: 0 };
+
+// A senha entra no hash: sem ela, uma senha errada devolvia o resultado em cache de quem
+// acabou de varrer com a senha certa.
+function scanCacheKey(p: Required<Omit<ScanParams, "force" | "databases">>, databases: string[]): string {
+  const pwd = createHash("sha256").update(p.password).digest("hex");
+  return JSON.stringify({ s: p.server, a: p.authMode, u: p.user, pwd, dbs: [...databases].sort() });
+}
+
+/** "AND <expr> IN (@db0, @db1)" + os parâmetros correspondentes. */
+function dbInFilter(expr: string, dbs: string[]): string {
+  if (!dbs.length) return "";
+  return `AND ${expr} IN (${dbs.map((_, i) => `@db${i}`).join(", ")})`;
+}
+
+function withDbParams(req: sql.Request, dbs: string[]): sql.Request {
+  dbs.forEach((db, i) => req.input(`db${i}`, db));
+  return req;
 }
 
 export async function runScan(params: ScanParams): Promise<ScanResult> {
   const { server, authMode = "sql", user = "", password = "", force = false } = params;
   const selectedDbs = params.databases ?? [];
+  const conn = { server, authMode, user, password };
 
-  const cacheKey = scanCacheKey(server, authMode, user, selectedDbs);
-  const now = Date.now();
-  if (!force && scanCache.key === cacheKey && now - scanCache.ts < SCAN_CACHE_TTL_MS && scanCache.result) {
+  const cacheKey = scanCacheKey(conn, selectedDbs);
+  if (
+    !force &&
+    scanCache.result &&
+    scanCache.key === cacheKey &&
+    Date.now() - scanCache.ts < RULES.scan.cacheTtlMs
+  ) {
     return { ...scanCache.result, from_cache: true };
   }
 
@@ -87,17 +94,51 @@ export async function runScan(params: ScanParams): Promise<ScanResult> {
       integrity: [],
       scanned_at: formatScannedAt(new Date()),
       errors: [],
+      notices: [],
+      server_info: null,
+      server,
       from_cache: false,
     };
+    const filterDb = (name: string | null) => !selectedDbs.length || (!!name && selectedDbs.includes(name));
 
-    const filterDb = (name: string) => !selectedDbs.length || selectedDbs.includes(name);
-
+    let pool: sql.ConnectionPool;
     try {
-      const pool = await getConnection({ server, authMode, user, password });
+      pool = await getConnection(conn);
+    } catch (e) {
+      // Sem conexão não há o que salvar nem cachear.
+      throw new ScanConnectionError(`Não foi possível conectar: ${(e as Error).message}`);
+    }
+
+    // Cada coleta falha sozinha: sem permissão em msdb, por exemplo, só a integridade some.
+    async function step(label: string, fn: () => Promise<void>) {
       try {
-        const slow = await pool.request().query(SLOW_QUERIES_SQL);
-        for (const row of slow.recordset) {
-          if (!filterDb(row.database_name)) continue;
+        await fn();
+      } catch (e) {
+        result.errors.push(`${label}: ${(e as Error).message}`);
+      }
+    }
+
+    let dbsToScan: string[] = [];
+    try {
+      await step("Informações do servidor", async () => {
+        const r = await pool.request().query(SERVER_INFO_SQL);
+        const row = r.recordset[0];
+        if (!row) return;
+        result.server_info = {
+          start_time: iso(row.start_time),
+          uptime_days: row.uptime_days == null ? null : safeFloat(row.uptime_days),
+          version: String(row.version ?? "").split("\n")[0].trim(),
+          edition: row.edition ?? "",
+          product_version: row.product_version ?? "",
+        };
+      });
+
+      await step("Queries lentas", async () => {
+        const req = withDbParams(pool.request(), selectedDbs).input("top", RULES.scan.topSlowQueries);
+        const r = await req.query(slowQueriesSql(dbInFilter("DB_NAME(pa.dbid)", selectedDbs)));
+        for (const row of r.recordset) {
+          const statement = (row.statement_text ?? "").toString().trim();
+          const batch = (row.batch_text ?? "").toString().trim();
           result.slow_queries.push({
             database_name: row.database_name,
             avg_elapsed_ms: safeFloat(row.avg_elapsed_ms),
@@ -105,30 +146,43 @@ export async function runScan(params: ScanParams): Promise<ScanResult> {
             avg_logical_reads: safeFloat(row.avg_logical_reads),
             execution_count: safeInt(row.execution_count),
             total_elapsed_ms: safeFloat(row.total_elapsed_ms),
-            last_execution_time: row.last_execution_time ? new Date(row.last_execution_time).toISOString() : null,
-            query_text: (row.query_text ?? "").toString().trim(),
+            last_execution_time: iso(row.last_execution_time),
+            query_text: statement || batch,
+            batch_text: batch,
           });
         }
+      });
 
-        const missing = await pool.request().query(MISSING_INDEXES_SQL);
-        for (const row of missing.recordset) {
-          if (!filterDb(row.database_name)) continue;
+      await step("Índices ausentes", async () => {
+        const req = withDbParams(pool.request(), selectedDbs).input("top", RULES.scan.topMissingIndexes);
+        const r = await req.query(missingIndexesSql(dbInFilter("DB_NAME(mid.database_id)", selectedDbs)));
+        for (const row of r.recordset) {
+          const m = {
+            table_name: row.table_name ?? "",
+            statement: row.statement ?? "",
+            equality_columns: row.equality_columns ?? "",
+            inequality_columns: row.inequality_columns ?? "",
+            included_columns: row.included_columns ?? "",
+          };
           result.missing_indexes.push({
             database_name: row.database_name,
-            table_name: row.table_name,
+            table_name: m.table_name,
             improvement_score: safeFloat(row.improvement_score),
             avg_impact_pct: safeFloat(row.avg_impact_pct),
             user_seeks: safeInt(row.user_seeks),
             user_scans: safeInt(row.user_scans),
-            equality_columns: row.equality_columns ?? "",
-            inequality_columns: row.inequality_columns ?? "",
-            included_columns: row.included_columns ?? "",
-            suggested_ddl: row.suggested_ddl ?? "",
+            last_user_seek: iso(row.last_user_seek),
+            equality_columns: m.equality_columns,
+            inequality_columns: m.inequality_columns,
+            included_columns: m.included_columns,
+            suggested_ddl: buildIndexDdl(m),
           });
         }
+      });
 
-        const dbSizes = await pool.request().query(DB_SIZE_SQL);
-        for (const row of dbSizes.recordset) {
+      await step("Tamanho dos bancos", async () => {
+        const r = await pool.request().query(DB_SIZE_SQL);
+        for (const row of r.recordset) {
           if (!filterDb(row.database_name)) continue;
           result.db_sizes.push({
             database_name: row.database_name,
@@ -137,10 +191,12 @@ export async function runScan(params: ScanParams): Promise<ScanResult> {
             log_size_mb: safeFloat(row.log_size_mb),
           });
         }
+      });
 
-        const conns = await pool.request().query(CONNECTIONS_SQL);
-        for (const row of conns.recordset) {
-          if (!filterDb(row.database_name ?? "")) continue;
+      await step("Conexões", async () => {
+        const r = await pool.request().query(CONNECTIONS_SQL);
+        for (const row of r.recordset) {
+          if (!filterDb(row.database_name)) continue;
           result.connections.push({
             session_id: row.session_id,
             database_name: row.database_name ?? "",
@@ -156,46 +212,59 @@ export async function runScan(params: ScanParams): Promise<ScanResult> {
             current_query: (row.current_query ?? "").toString().trim(),
           });
         }
+      });
 
-        const integrity = await pool.request().query(INTEGRITY_SQL);
-        for (const row of integrity.recordset) {
+      await step("Integridade", async () => {
+        const r = await pool.request().query(INTEGRITY_SQL);
+        for (const row of r.recordset) {
           if (!filterDb(row.database_name)) continue;
+          const base = {
+            state_desc: row.state_desc ?? "",
+            suspect_pages: safeInt(row.suspect_pages),
+            page_verify: row.page_verify_option_desc ?? "",
+            checkdb_never: row.checkdb_never === 1,
+            checkdb_age_days: row.checkdb_age_days == null ? null : safeInt(row.checkdb_age_days),
+          };
+          const issues = integrityIssues(base);
           result.integrity.push({
             database_name: row.database_name,
-            state_desc: row.state_desc ?? "",
             recovery_model: row.recovery_model_desc ?? "",
-            suspect_pages: Number(row.suspect_pages ?? 0),
-            page_verify: row.page_verify_option_desc ?? "",
-            status: row.status ?? "OK",
+            ...base,
+            last_checkdb: base.checkdb_never ? null : iso(row.last_checkdb),
+            issues: issues.map((i) => i.message),
+            severity: issues[0]?.severity ?? "ok",
+            status: issues[0]?.message ?? "OK",
           });
         }
-      } finally {
-        await pool.close();
-      }
-    } catch (e) {
-      result.errors.push(`Erro nas DMVs globais: ${(e as Error).message}`);
+      });
+
+      await step("Lista de bancos", async () => {
+        const r = await pool.request().query(DATABASE_STATES_SQL);
+        for (const row of r.recordset) {
+          const name = row.name as string;
+          if (!filterDb(name)) continue;
+          if (row.state_desc !== "ONLINE") {
+            result.notices!.push(`Banco '${name}' ignorado na análise por banco: estado ${row.state_desc}.`);
+          } else if (row.has_access !== 1) {
+            result.notices!.push(`Banco '${name}' ignorado na análise por banco: o login não tem acesso.`);
+          } else {
+            dbsToScan.push(name);
+          }
+        }
+      });
+    } finally {
+      await pool.close();
     }
 
-    let dbsToScan = selectedDbs;
-    if (!dbsToScan.length) {
-      try {
-        const pool = await getConnection({ server, authMode, user, password });
-        try {
-          const r = await pool.request().query(LIST_DATABASES_UNORDERED_SQL);
-          dbsToScan = r.recordset.map((row) => row.name as string);
-        } finally {
-          await pool.close();
-        }
-      } catch (e) {
-        result.errors.push(`Erro ao listar bancos: ${(e as Error).message}`);
-      }
+    if (!dbsToScan.length && selectedDbs.length && result.errors.some((e) => e.startsWith("Lista de bancos"))) {
+      dbsToScan = selectedDbs;
     }
 
     for (const db of dbsToScan) {
       try {
-        const pool = await getConnection({ server, authMode, user, password, database: db });
+        const dbPool = await getConnection({ ...conn, database: db });
         try {
-          const tableSpace = await pool.request().query(TABLE_SPACE_SQL);
+          const tableSpace = await dbPool.request().query(TABLE_SPACE_SQL);
           result.table_space[db] = tableSpace.recordset.map((row) => ({
             table_name: row.table_name,
             row_count: safeInt(row.row_count),
@@ -204,7 +273,10 @@ export async function runScan(params: ScanParams): Promise<ScanResult> {
             data_mb: safeFloat(row.data_mb),
           }));
 
-          const unused = await pool.request().query(UNUSED_INDEXES_SQL);
+          const unused = await dbPool
+            .request()
+            .input("top", RULES.scan.topUnusedIndexesPerDb)
+            .query(UNUSED_INDEXES_SQL);
           for (const row of unused.recordset) {
             result.unused_indexes.push({
               database_name: db,
@@ -219,18 +291,20 @@ export async function runScan(params: ScanParams): Promise<ScanResult> {
             });
           }
         } finally {
-          await pool.close();
+          await dbPool.close();
         }
       } catch (e) {
-        result.errors.push(`Erro no banco '${db}': ${(e as Error).message}`);
+        result.errors.push(`Banco '${db}': ${(e as Error).message}`);
       }
     }
 
-    saveScan(result as unknown as Record<string, unknown>, server);
-    scanCache.key = cacheKey;
-    scanCache.result = result;
-    scanCache.ts = Date.now();
-
+    saveScan(result, server);
+    // Resultado com erro não vai pro cache: quem clicar de novo quer uma nova tentativa.
+    if (!result.errors.length) {
+      scanCache.key = cacheKey;
+      scanCache.result = result;
+      scanCache.ts = Date.now();
+    }
     return result;
   } finally {
     scanInProgress = false;

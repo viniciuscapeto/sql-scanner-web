@@ -6,6 +6,7 @@ import DataTable, { type Column } from "@/components/DataTable";
 import Badge from "@/components/Badge";
 import CodeSnip from "@/components/CodeSnip";
 import type { ConnectionRow } from "@/lib/types";
+import { isBlocked } from "@/lib/rules";
 
 export default function ConnectionsTab({
   rows,
@@ -14,7 +15,7 @@ export default function ConnectionsTab({
   rows: ConnectionRow[];
   onShowQuery: (title: ReactNode, text: string) => void;
 }) {
-  const blockedCount = rows.filter((r) => r.blocking_session_id > 0).length;
+  const blockedCount = rows.filter(isBlocked).length;
 
   // Sessões da própria varredura, indexadas por session_id — permite achar quem
   // é o bloqueador (host/login/query) sem precisar rolar a tabela procurando a
@@ -31,7 +32,7 @@ export default function ConnectionsTab({
       header: "Session ID",
       align: "right",
       sortValue: (r) => r.session_id,
-      render: (r) => <Badge color={r.blocking_session_id > 0 ? "red" : "blue"}>{r.session_id}</Badge>,
+      render: (r) => <Badge color={isBlocked(r) ? "red" : "blue"}>{r.session_id}</Badge>,
     },
     {
       key: "database_name",
@@ -77,7 +78,7 @@ export default function ConnectionsTab({
       width: 190,
       sortValue: (r) => r.blocking_session_id,
       render: (r) => {
-        if (r.blocking_session_id <= 0) return <span className="text-muted">-</span>;
+        if (!isBlocked(r)) return <span className="text-muted">-</span>;
         const blocker = bySession.get(r.blocking_session_id);
         return (
           <button
@@ -139,7 +140,7 @@ export default function ConnectionsTab({
   return (
     <div>
       <div className="mb-3.5 flex items-center gap-2">
-        <span className="font-display text-lg font-bold uppercase tracking-wide">Sessões ativas</span>{" "}
+        <span className="font-display text-lg font-bold uppercase tracking-wide">Sessões de usuário</span>{" "}
         <span className="text-[11px] font-normal text-muted">
           {blockedCount > 0 ? (
             <span className="inline-flex items-center gap-1 text-critical">
@@ -159,7 +160,7 @@ export default function ConnectionsTab({
         // varredura carrega, sem precisar clicar em nada pra achar quem está bloqueado agora.
         defaultSortKey="blocking_session_id"
         emptyMessage="Nenhuma conexão de usuário ativa."
-        rowClassName={(r) => (r.blocking_session_id > 0 ? "bg-critical/10" : "")}
+        rowClassName={(r) => (isBlocked(r) ? "bg-critical/10" : "")}
       />
     </div>
   );

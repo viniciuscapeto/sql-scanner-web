@@ -62,6 +62,11 @@ export default function DataTable<T>({
     return init;
   });
   const resizing = useRef<{ key: string; startX: number; startWidth: number } | null>(null);
+  // Um arrasto de redimensionamento começa no puxador (dentro do <th>) e costuma terminar
+  // com o mouse ainda sobre o mesmo cabeçalho — o navegador então dispara um "click" no
+  // próprio <th>, que ordenaria a tabela sem querer. Essa marca faz o clique seguinte ao
+  // redimensionamento ser ignorado pela ordenação.
+  const skipNextSort = useRef(false);
 
   const sorted = useMemo(() => {
     const col = columns.find((c) => c.key === sortKey);
@@ -101,6 +106,7 @@ export default function DataTable<T>({
   function startResize(e: React.MouseEvent, key: string, currentWidth: number) {
     e.preventDefault();
     e.stopPropagation();
+    skipNextSort.current = true;
     resizing.current = { key, startX: e.clientX, startWidth: currentWidth };
     const onMove = (ev: MouseEvent) => {
       if (!resizing.current) return;
@@ -112,6 +118,12 @@ export default function DataTable<T>({
       resizing.current = null;
       document.removeEventListener("mousemove", onMove);
       document.removeEventListener("mouseup", onUp);
+      // O "click" do navegador vem logo depois do "mouseup"; só limpamos a marca no
+      // próximo tick, pra ela valer pra esse clique e não sobrar pro clique seguinte
+      // (que aí sim é uma ordenação legítima do usuário).
+      setTimeout(() => {
+        skipNextSort.current = false;
+      }, 0);
     };
     document.addEventListener("mousemove", onMove);
     document.addEventListener("mouseup", onUp);
@@ -143,7 +155,10 @@ export default function DataTable<T>({
               return (
                 <th
                   key={c.key}
-                  onClick={() => c.sortValue && handleSort(c.key)}
+                  onClick={() => {
+                    if (skipNextSort.current) return;
+                    if (c.sortValue) handleSort(c.key);
+                  }}
                   style={w ? { width: w } : undefined}
                   className={`group relative select-none whitespace-nowrap border-b border-border px-3 py-2 font-medium text-muted ${
                     c.sortValue ? "cursor-pointer hover:text-fg" : ""
@@ -165,6 +180,9 @@ export default function DataTable<T>({
                   )}
                   <span
                     onMouseDown={(e) => startResize(e, c.key, w ?? 140)}
+                    onClick={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    title="Arraste pra ajustar a largura da coluna"
                     className="absolute right-0 top-0 h-full w-1.5 cursor-col-resize hover:bg-accent/40"
                   />
                 </th>

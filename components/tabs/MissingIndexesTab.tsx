@@ -13,16 +13,15 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import DataTable, { type Column } from "@/components/DataTable";
-import Badge from "@/components/Badge";
+import Badge, { severityColor } from "@/components/Badge";
 import SuggestionPanel, { type SuggestionItem } from "@/components/SuggestionPanel";
 import type { MissingIndex } from "@/lib/types";
 import { fmtDec } from "@/lib/format";
+import { RULES, missingSeverity } from "@/lib/rules";
 
-function severity(score: number): "red" | "warn" | "ok" {
-  if (score > 100000) return "red";
-  if (score > 10000) return "warn";
-  return "ok";
-}
+const HIGH = RULES.missing.highScore;
+const MEDIUM = RULES.missing.mediumScore;
+const n = (v: number) => v.toLocaleString("pt-BR");
 
 export default function MissingIndexesTab({
   rows,
@@ -31,10 +30,9 @@ export default function MissingIndexesTab({
   rows: MissingIndex[];
   onShowQuery: (title: ReactNode, text: string) => void;
 }) {
-  // Mesmos cortes de `severity()`, pra dica e cor do badge na tabela contarem a mesma história.
-  const highGain = rows.filter((r) => r.improvement_score > 100000);
-  const mediumGain = rows.filter((r) => r.improvement_score > 10000 && r.improvement_score <= 100000);
-  const lowGain = rows.filter((r) => r.improvement_score <= 10000);
+  const highGain = rows.filter((r) => missingSeverity(r.improvement_score) === "critical");
+  const mediumGain = rows.filter((r) => missingSeverity(r.improvement_score) === "warn");
+  const lowGain = rows.filter((r) => missingSeverity(r.improvement_score) === "ok");
   const topScore = rows.reduce((m, r) => Math.max(m, r.improvement_score), 0);
 
   // Tabelas com mais de uma sugestão: candidatas a virar um índice só, não vários.
@@ -57,7 +55,7 @@ export default function MissingIndexesTab({
       tone: "critical",
       text: (
         <>
-          <strong>Criar primeiro ({highGain.length}):</strong> score acima de 100.000. O score é{" "}
+          <strong>Criar primeiro ({highGain.length}):</strong> score acima de {n(HIGH)}. O score é{" "}
           <code>custo médio da query × impacto % × (seeks + scans)</code>, ou seja, já pondera o quanto dói, o quanto
           melhora e com que frequência acontece. Esses são os que devolvem mais leitura evitada por índice criado —
           espere queda em <strong>logical reads</strong> e CPU nas queries que batem nessas tabelas.
@@ -71,9 +69,10 @@ export default function MissingIndexesTab({
       tone: "warn",
       text: (
         <>
-          <strong>Avaliar ({mediumGain.length}):</strong> score entre 10.000 e 100.000 — ganho real, mas compare com o
-          custo de escrita. Se a tabela recebe muito INSERT/UPDATE, o índice novo desacelera toda gravação; confira a
-          coluna <strong>Updates</strong> na aba de índices não usados antes de decidir.
+          <strong>Avaliar ({mediumGain.length}):</strong> score entre {n(MEDIUM)} e {n(HIGH)} — ganho real, mas
+          compare com o custo de escrita. Se a tabela recebe muito INSERT/UPDATE, o índice novo desacelera toda
+          gravação; confira o volume de escrita da tabela (<code>sys.dm_db_index_usage_stats.user_updates</code> do
+          índice clusterizado) antes de decidir.
         </>
       ),
     });
@@ -83,7 +82,7 @@ export default function MissingIndexesTab({
       icon: XCircle,
       text: (
         <>
-          <strong>Baixa prioridade ({lowGain.length}):</strong> score até 10.000 — normalmente o custo de manutenção
+          <strong>Baixa prioridade ({lowGain.length}):</strong> score até {n(MEDIUM)} — normalmente o custo de manutenção
           supera o ganho. Deixe para depois de resolver os de cima e só revisite se a query correspondente virar
           problema real.
         </>
@@ -109,9 +108,10 @@ export default function MissingIndexesTab({
     tone: "warn",
     text: (
       <>
-        <strong>O DDL sugerido é rascunho, não receita:</strong> o SQL Server monta esse comando sem olhar os índices
-        que já existem, não escolhe a melhor ordem das colunas-chave, nunca propõe índice filtrado e gera um nome
-        genérico. Compare com <code>sys.indexes</code> da tabela e renomeie para o padrão da casa antes de aplicar.
+        <strong>O DDL sugerido é rascunho, não receita:</strong> ele junta as colunas que o otimizador pediu
+        (igualdade, depois desigualdade, resto em INCLUDE) sem olhar os índices que já existem, sem escolher a melhor
+        ordem das colunas-chave e sem propor índice filtrado. Compare com <code>sys.indexes</code> da tabela e
+        renomeie para o padrão da casa antes de aplicar.
       </>
     ),
   });
@@ -150,7 +150,9 @@ export default function MissingIndexesTab({
       header: "Score",
       align: "right",
       sortValue: (r) => r.improvement_score,
-      render: (r) => <Badge color={severity(r.improvement_score)}>{fmtDec(r.improvement_score)}</Badge>,
+      render: (r) => (
+        <Badge color={severityColor(missingSeverity(r.improvement_score))}>{fmtDec(r.improvement_score)}</Badge>
+      ),
     },
     {
       key: "avg_impact_pct",
@@ -183,6 +185,12 @@ export default function MissingIndexesTab({
       render: (r) => <code className="font-mono text-[11px] text-muted">{r.equality_columns || "—"}</code>,
     },
     {
+      key: "inequality_columns",
+      header: "Colunas (desig.)",
+      sortValue: (r) => r.inequality_columns || "",
+      render: (r) => <code className="font-mono text-[11px] text-muted">{r.inequality_columns || "—"}</code>,
+    },
+    {
       key: "included_columns",
       header: "Include",
       sortValue: (r) => r.included_columns || "",
@@ -195,6 +203,7 @@ export default function MissingIndexesTab({
       sortValue: (r) => r.suggested_ddl || "",
       render: (r) => (
         <button
+          disabled={!r.suggested_ddl}
           onClick={(e) => {
             e.stopPropagation();
             onShowQuery(
@@ -204,7 +213,7 @@ export default function MissingIndexesTab({
               r.suggested_ddl
             );
           }}
-          className="rounded border border-border px-2 py-1 text-xs text-fg hover:bg-panel-2"
+          className="rounded border border-border px-2 py-1 text-xs text-fg hover:bg-panel-2 disabled:opacity-40"
         >
           Ver DDL
         </button>

@@ -1,0 +1,964 @@
+<title>Manual do Scanner SQL</title>
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+  :root{
+    --bg:#f3f5f9;
+    --panel:#ffffff;
+    --panel-2:#e9edf4;
+    --border:#d3dae6;
+    --ink:#14203a;
+    --ink-dim:#4a5a75;
+    --ink-faint:#7a879d;
+    --accent:#9a6512;
+    --accent-strong:#b8780f;
+    --accent-soft:rgba(184,120,15,.12);
+    --code-bg:#eef1f6;
+    --crit:#b3402c;  --crit-soft:rgba(179,64,44,.11);
+    --warn:#8f6a0e;  --warn-soft:rgba(191,142,20,.14);
+    --ok:#2f7a4d;    --ok-soft:rgba(47,122,77,.11);
+    --info:#2e5a9a;  --info-soft:rgba(46,90,154,.11);
+    --mono:'IBM Plex Mono', ui-monospace, Consolas, monospace;
+    --sans:'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --display:'Big Shoulders Display', 'Arial Narrow', sans-serif;
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --bg:#0e1a2b; --panel:#16243a; --panel-2:#1c2c47; --border:#2a3c5c;
+      --ink:#eef2f7; --ink-dim:#a3b2c8; --ink-faint:#6a7c98;
+      --accent:#e2a63f; --accent-strong:#e2a63f; --accent-soft:rgba(226,166,63,.13);
+      --code-bg:#0a1420;
+      --crit:#e8826c; --crit-soft:rgba(217,112,90,.15);
+      --warn:#e2b64f; --warn-soft:rgba(226,182,79,.14);
+      --ok:#7cc79c;   --ok-soft:rgba(111,185,143,.14);
+      --info:#86aee8; --info-soft:rgba(134,174,232,.13);
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#0e1a2b; --panel:#16243a; --panel-2:#1c2c47; --border:#2a3c5c;
+    --ink:#eef2f7; --ink-dim:#a3b2c8; --ink-faint:#6a7c98;
+    --accent:#e2a63f; --accent-strong:#e2a63f; --accent-soft:rgba(226,166,63,.13);
+    --code-bg:#0a1420;
+    --crit:#e8826c; --crit-soft:rgba(217,112,90,.15);
+    --warn:#e2b64f; --warn-soft:rgba(226,182,79,.14);
+    --ok:#7cc79c;   --ok-soft:rgba(111,185,143,.14);
+    --info:#86aee8; --info-soft:rgba(134,174,232,.13);
+  }
+
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+  body{
+    background:var(--bg); color:var(--ink);
+    font-family:var(--sans); font-size:15.5px; line-height:1.62;
+    padding-inline:16px;
+  }
+  h1,h2,h3,h4{text-wrap:balance; margin:0}
+  p{margin:0}
+  a{color:var(--accent)}
+  a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visible{outline:2px solid var(--accent-strong); outline-offset:2px; border-radius:3px}
+  code{font-family:var(--mono); font-size:.86em; background:var(--code-bg); border:1px solid var(--border); border-radius:4px; padding:.05em .35em; overflow-wrap:anywhere}
+  pre{margin:0; font-family:var(--mono); font-size:13px; line-height:1.55; background:var(--code-bg); border:1px solid var(--border); border-radius:8px; padding:14px 16px; overflow-x:auto; color:var(--ink)}
+  pre code{background:none; border:0; padding:0; font-size:inherit}
+  strong{font-weight:600}
+
+  /* shell */
+  .shell{max-width:1240px; margin:0 auto; display:grid; grid-template-columns:250px minmax(0,1fr); gap:48px; padding-block:28px 80px}
+  @media (max-width:960px){ .shell{grid-template-columns:minmax(0,1fr); gap:20px} }
+
+  /* toc */
+  .toc{position:sticky; top:calc(env(safe-area-inset-top,0px) + 20px); align-self:start; max-height:calc(100vh - 40px); overflow-y:auto; display:flex; flex-direction:column; gap:14px}
+  @media (max-width:960px){ .toc{position:static; max-height:none} }
+  .brand{display:flex; align-items:center; gap:8px; font-family:var(--mono); font-size:10.5px; letter-spacing:.14em; text-transform:uppercase; color:var(--ink-dim)}
+  .brand .dot{width:7px; height:7px; border-radius:50%; background:var(--accent-strong); box-shadow:0 0 0 3px var(--accent-soft); flex:none}
+  .search{width:100%; font:inherit; font-size:13.5px; color:var(--ink); background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:7px 10px}
+  .search::placeholder{color:var(--ink-faint)}
+  .toc nav{display:flex; flex-direction:column; border-left:1px solid var(--border)}
+  .toc nav a{font-size:13.5px; color:var(--ink-dim); text-decoration:none; padding:4px 0 4px 14px; margin-left:-1px; border-left:2px solid transparent; line-height:1.35}
+  .toc nav a.sub{padding-left:26px; font-size:12.8px}
+  .toc nav a:hover{color:var(--ink)}
+  .toc nav a.on{color:var(--accent); border-left-color:var(--accent-strong); font-weight:500}
+  .toc details summary{display:none}
+  @media (max-width:960px){
+    .toc details{background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:10px 14px}
+    .toc details summary{display:block; cursor:pointer; font-weight:600; font-size:14px}
+    .toc details[open] summary{margin-bottom:8px}
+  }
+  .theme-btn{align-self:flex-start; font:inherit; font-family:var(--mono); font-size:11px; letter-spacing:.06em; color:var(--ink-dim); background:transparent; border:1px solid var(--border); border-radius:6px; padding:4px 9px; cursor:pointer}
+  .theme-btn:hover{color:var(--ink); border-color:var(--ink-faint)}
+
+  /* content */
+  main{min-width:0; display:flex; flex-direction:column; gap:64px}
+  .hero{display:flex; flex-direction:column; gap:14px; padding-bottom:28px; border-bottom:1px solid var(--border)}
+  .kicker{font-family:var(--mono); font-size:11.5px; letter-spacing:.16em; text-transform:uppercase; color:var(--accent)}
+  .hero h1{font-family:var(--display); font-weight:800; font-size:clamp(40px,6vw,68px); line-height:.95; letter-spacing:.005em}
+  .hero h1 em{font-style:normal; color:var(--accent-strong)}
+  .lede{font-size:17px; color:var(--ink-dim); max-width:64ch}
+  .meta{display:flex; flex-wrap:wrap; gap:8px 22px; font-family:var(--mono); font-size:12px; color:var(--ink-faint)}
+  .meta b{color:var(--ink-dim); font-weight:500}
+
+  section{display:flex; flex-direction:column; gap:16px; scroll-margin-top:20px}
+  .sec-head{display:flex; flex-direction:column; gap:4px}
+  .sec-head .src{font-family:var(--mono); font-size:11.5px; color:var(--ink-faint); letter-spacing:.02em}
+  h2{font-family:var(--display); font-weight:700; font-size:clamp(28px,3.4vw,38px); line-height:1.05; letter-spacing:.01em}
+  h2 .n{color:var(--ink-faint); margin-right:.3em}
+  h3{font-size:17.5px; font-weight:600; margin-top:12px; scroll-margin-top:20px}
+  h4{font-size:14px; font-weight:600; color:var(--ink-dim); text-transform:uppercase; letter-spacing:.06em; margin-top:6px}
+  .prose{display:flex; flex-direction:column; gap:12px; max-width:72ch}
+  .prose p, li{color:var(--ink)}
+  .muted{color:var(--ink-dim)}
+  ul, ol{margin:0; padding-left:1.25em; display:flex; flex-direction:column; gap:5px; max-width:72ch}
+
+  /* tables */
+  .tw{overflow-x:auto; border:1px solid var(--border); border-radius:10px; background:var(--panel)}
+  table{border-collapse:collapse; width:100%; font-size:14px}
+  th, td{text-align:left; vertical-align:top; padding:9px 13px; border-bottom:1px solid var(--border)}
+  tr:last-child td{border-bottom:0}
+  th{font-family:var(--mono); font-size:11px; font-weight:600; letter-spacing:.07em; text-transform:uppercase; color:var(--ink-faint); background:var(--panel-2); white-space:nowrap}
+  td.num, th.num{text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap}
+  td.k{font-weight:600; white-space:nowrap}
+  td.mono{font-family:var(--mono); font-size:13px}
+
+  /* chips */
+  .chip{display:inline-block; white-space:nowrap; font-family:var(--mono); font-size:11.5px; font-weight:600; padding:1px 8px; border-radius:999px}
+  .c-crit{color:var(--crit); background:var(--crit-soft)}
+  .c-warn{color:var(--warn); background:var(--warn-soft)}
+  .c-ok{color:var(--ok); background:var(--ok-soft)}
+  .c-info{color:var(--info); background:var(--info-soft)}
+
+  /* callouts */
+  .note{border-left:3px solid var(--accent-strong); background:var(--accent-soft); padding:11px 15px; border-radius:0 8px 8px 0; max-width:78ch; font-size:14.5px}
+  .note.crit{border-color:var(--crit); background:var(--crit-soft)}
+  .note.info{border-color:var(--info); background:var(--info-soft)}
+  .note strong:first-child{display:block; margin-bottom:2px}
+
+  /* formula */
+  .formula{display:grid; grid-template-columns:minmax(150px,max-content) minmax(0,1fr); gap:6px 18px; font-family:var(--mono); font-size:13.5px; background:var(--code-bg); border:1px solid var(--border); border-radius:10px; padding:14px 18px; overflow-x:auto}
+  .formula .l{color:var(--accent); font-weight:600}
+  @media (max-width:560px){ .formula{grid-template-columns:minmax(0,1fr)} .formula .l{margin-top:6px} }
+
+  /* stat strip */
+  .areas{display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:10px}
+  .area{background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:12px 14px; display:flex; flex-direction:column; gap:3px}
+  .area b{font-size:14.5px}
+  .area span{font-size:13.5px; color:var(--ink-dim); line-height:1.45}
+
+  /* diagram */
+  .flow{display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-family:var(--mono); font-size:12.5px}
+  .flow .box{background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:8px 12px}
+  .flow .box.hl{border-color:var(--accent-strong); color:var(--accent)}
+  .flow .arr{color:var(--ink-faint)}
+
+  /* faq */
+  .faq{display:flex; flex-direction:column; border-top:1px solid var(--border)}
+  .faq details{border-bottom:1px solid var(--border)}
+  .faq summary{cursor:pointer; padding:12px 28px 12px 0; font-weight:600; list-style:none; position:relative}
+  .faq summary::-webkit-details-marker{display:none}
+  .faq summary::after{content:"+"; position:absolute; right:4px; top:10px; font-family:var(--mono); color:var(--accent); font-size:17px}
+  .faq details[open] summary::after{content:"−"}
+  .faq details > p{padding:0 0 14px; color:var(--ink-dim); max-width:74ch}
+
+  .hidden-by-search{display:none!important}
+  .foot{font-family:var(--mono); font-size:12px; color:var(--ink-faint); border-top:1px solid var(--border); padding-top:16px}
+  mark{background:var(--accent-soft); color:inherit; border-radius:2px}
+</style>
+
+<div class="shell">
+  <aside class="toc">
+    <div class="brand"><span class="dot"></span>SQL Server Performance Scanner</div>
+    <input id="q" class="search" type="search" placeholder="Filtrar seções… (ex.: CHECKDB)" aria-label="Filtrar seções">
+    <details id="tocbox" open>
+      <summary>Índice</summary>
+      <nav id="toc">
+        <a href="#visao">1 · O que é</a>
+        <a href="#arquitetura">2 · Arquitetura</a>
+        <a href="#instalacao">3 · Instalação</a>
+        <a href="#conexao">4 · Conexão e permissões</a>
+        <a href="#varredura">5 · Como a varredura funciona</a>
+        <a href="#telas">6 · Telas</a>
+        <a class="sub" href="#t-geral">Visão Geral</a>
+        <a class="sub" href="#t-lentas">Queries Lentas</a>
+        <a class="sub" href="#t-ausentes">Índices Ausentes</a>
+        <a class="sub" href="#t-naousados">Índices Não Usados</a>
+        <a class="sub" href="#t-espaco">Espaço</a>
+        <a class="sub" href="#t-conexoes">Conexões</a>
+        <a class="sub" href="#t-live">Monitor ao Vivo</a>
+        <a class="sub" href="#t-integridade">Integridade</a>
+        <a href="#regras">7 · Regras de negócio</a>
+        <a href="#formulas">8 · Fórmulas</a>
+        <a href="#historico">9 · Histórico</a>
+        <a href="#api">10 · API HTTP</a>
+        <a href="#seguranca">11 · Segurança</a>
+        <a href="#limites">12 · Limitações</a>
+        <a href="#faq">13 · Perguntas frequentes</a>
+        <a href="#problemas">14 · Solução de problemas</a>
+        <a href="#glossario">15 · Glossário</a>
+        <a href="#revisao">16 · Revisão das regras</a>
+      </nav>
+    </details>
+    <button id="themeBtn" class="theme-btn" type="button">tema: sistema</button>
+  </aside>
+
+  <main>
+    <header class="hero">
+      <div class="kicker">Documentação · versão de 16/09/2026</div>
+      <h1>Manual do <em>Scanner</em><br>de SQL Server</h1>
+      <p class="lede">Tudo o que o site faz, como cada número é calculado, quais regras decidem as cores e recomendações, e as respostas para as dúvidas mais comuns. Os valores aqui refletem o código atual: <code>lib/rules.ts</code>, <code>lib/db/queries.ts</code> e <code>lib/db/scan.ts</code>.</p>
+      <div class="meta"><span>Stack: <b>Next.js 16 · React 19 · mssql · SQLite</b></span><span>Modo: <b>somente leitura</b></span><span>Fonte: <b>docs/DOCUMENTACAO.md</b></span></div>
+    </header>
+
+    <!-- 1 -->
+    <section id="visao">
+      <div class="sec-head"><h2><span class="n">1</span>O que é o sistema</h2></div>
+      <div class="prose">
+        <p>Uma aplicação web que se conecta a uma instância de <strong>SQL Server</strong> e lê as <strong>DMVs</strong> (Dynamic Management Views, as visões internas de diagnóstico do próprio SQL Server) para mostrar onde há ganho de performance e risco operacional.</p>
+      </div>
+      <div class="areas">
+        <div class="area"><b>Queries lentas</b><span>Quais comandos mais consomem tempo do servidor?</span></div>
+        <div class="area"><b>Índices ausentes</b><span>Que índices o otimizador pediu e ainda não existem?</span></div>
+        <div class="area"><b>Índices não usados</b><span>Quais custam escrita e espaço e nunca foram lidos?</span></div>
+        <div class="area"><b>Espaço</b><span>Quanto ocupa cada banco e tabela? O log está saudável?</span></div>
+        <div class="area"><b>Conexões</b><span>Quem está conectado, consumindo CPU ou bloqueado?</span></div>
+        <div class="area"><b>Monitor ao vivo</b><span>Há bloqueios agora? Quem começou a cadeia?</span></div>
+        <div class="area"><b>Integridade</b><span>Corrupção, banco offline, sem CHECKSUM ou sem CHECKDB recente?</span></div>
+        <div class="area"><b>Histórico</b><span>O cenário melhorou ou piorou entre varreduras?</span></div>
+      </div>
+      <div class="note"><strong>O scanner só lê.</strong>Nenhuma consulta altera dados, índices ou configurações. Os comandos <code>CREATE INDEX</code>, <code>DBCC CHECKDB</code> e <code>ALTER DATABASE</code> que aparecem na tela são sugestões para o DBA copiar e avaliar. O app nunca os executa.</div>
+    </section>
+
+    <!-- 2 -->
+    <section id="arquitetura">
+      <div class="sec-head"><h2><span class="n">2</span>Arquitetura</h2></div>
+      <div class="flow" role="img" aria-label="Navegador conversa com o servidor Next.js, que consulta o SQL Server e grava o histórico em SQLite">
+        <span class="box">Navegador · React 19</span><span class="arr">⇄ JSON</span>
+        <span class="box hl">Next.js 16 · processo Node único</span><span class="arr">⇄ TDS / ODBC</span>
+        <span class="box">SQL Server</span><span class="arr">·</span>
+        <span class="box">SQLite · data/historico.db</span>
+      </div>
+      <div class="tw"><table>
+        <thead><tr><th>Arquivo</th><th>Papel</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">app/page.tsx</td><td>Tela única: conexão, resultado da varredura, aba ativa</td></tr>
+          <tr><td class="mono">app/api/*</td><td>Rotas HTTP: connect, scan, live, history</td></tr>
+          <tr><td class="mono">lib/rules.ts</td><td><strong>Todas as regras de negócio</strong>: limites, classificações e resumo</td></tr>
+          <tr><td class="mono">lib/db/queries.ts</td><td>Consultas T-SQL às DMVs</td></tr>
+          <tr><td class="mono">lib/db/scan.ts</td><td>Orquestra a varredura, a trava e o cache</td></tr>
+          <tr><td class="mono">lib/db/connection.ts</td><td>Conexão: autenticação SQL (tedious) e Windows (ODBC)</td></tr>
+          <tr><td class="mono">lib/db/history.ts</td><td>Histórico em SQLite</td></tr>
+          <tr><td class="mono">components/tabs/*</td><td>Uma tela por aba</td></tr>
+          <tr><td class="mono">hooks/useLiveMonitor.ts</td><td>Consulta periódica do monitor ao vivo</td></tr>
+          <tr><td class="mono">hooks/useSlowQueryWatch.ts</td><td>Vigia, em segundo plano, se uma query lenta voltou a rodar</td></tr>
+        </tbody>
+      </table></div>
+      <div class="prose"><p class="muted"><strong>Por que não é serverless:</strong> o app precisa do driver nativo do SQL Server, de um arquivo SQLite local e de uma trava e um cache em memória compartilhados entre requisições. Isso exige um único processo Node de longa duração.</p></div>
+    </section>
+
+    <!-- 3 -->
+    <section id="instalacao">
+      <div class="sec-head"><h2><span class="n">3</span>Instalação, execução e configuração</h2></div>
+      <h4>Pré-requisitos</h4>
+      <ul>
+        <li>Node.js 20 ou superior.</li>
+        <li>Acesso de rede (TCP) às instâncias SQL Server.</li>
+        <li>Para autenticação Windows: <strong>ODBC Driver 17 for SQL Server</strong> na máquina que roda o app.</li>
+        <li>Permissões do login no SQL Server (ver <a href="#conexao">seção 4</a>).</li>
+      </ul>
+      <h4>Desenvolvimento e produção</h4>
+<pre><code>npm install
+npm run dev            # http://localhost:3000
+
+npm run build
+npm run start
+
+docker build -t sql-scanner-web .
+docker run -p 3000:3000 -v sql-scanner-data:/app/data sql-scanner-web</code></pre>
+      <div class="prose">
+        <p>O volume <code>/app/data</code> guarda o <code>historico.db</code> entre reinícios. Dentro do container Linux não há ODBC nem SSPI, então <strong>a autenticação Windows só funciona com o app rodando direto no Windows</strong>.</p>
+      </div>
+      <div class="tw"><table>
+        <thead><tr><th>Variável</th><th>Padrão</th><th>Descrição</th></tr></thead>
+        <tbody><tr><td class="mono">HISTORY_DB_PATH</td><td class="mono">./data/historico.db</td><td>Caminho do SQLite do histórico</td></tr></tbody>
+      </table></div>
+      <div class="prose"><p class="muted">O campo Servidor já vem com <code>172.16.5.150\prdb01</code>. Para mudar, edite <code>DEFAULT_CONN</code> em <code>app/page.tsx</code>.</p></div>
+    </section>
+
+    <!-- 4 -->
+    <section id="conexao">
+      <div class="sec-head"><h2><span class="n">4</span>Conexão, autenticação e permissões</h2></div>
+      <h3>Formato do campo "Servidor / Instância"</h3>
+      <div class="tw"><table>
+        <thead><tr><th>Formato</th><th>Exemplo</th><th>Comportamento</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">host</td><td class="mono">srvsql01</td><td>Porta 1433</td></tr>
+          <tr><td class="mono">host,porta</td><td class="mono">srvsql01,1450</td><td>Porta informada</td></tr>
+          <tr><td class="mono">host\instancia</td><td class="mono">172.16.5.150\prdb01</td><td>Usa o SQL Browser (UDP 1434) para achar a porta</td></tr>
+          <tr><td class="mono">host\instancia,porta</td><td class="mono">srvsql01\prdb01,1450</td><td><strong>A porta prevalece</strong> e o nome da instância é ignorado (dispensa o SQL Browser)</td></tr>
+        </tbody>
+      </table></div>
+      <h3>Modos de autenticação</h3>
+      <div class="tw"><table>
+        <thead><tr><th>Modo</th><th>Driver</th><th>O que envia</th></tr></thead>
+        <tbody>
+          <tr><td class="k">SQL Server</td><td class="mono">tedious</td><td>Usuário e senha digitados</td></tr>
+          <tr><td class="k">Windows</td><td class="mono">msnodesqlv8 + ODBC 17</td><td>Nada: usa a conta Windows <strong>do processo que roda o app</strong> (SSPI)</td></tr>
+        </tbody>
+      </table></div>
+      <div class="note"><strong>Atenção no modo Windows</strong>A identidade usada é a do servidor onde o app roda, não a de quem abriu o navegador. Se o app for um serviço, é a conta do serviço.</div>
+      <div class="tw"><table>
+        <thead><tr><th>Tempo-limite</th><th class="num">Valor</th><th>Observação</th></tr></thead>
+        <tbody>
+          <tr><td>Conexão (driver)</td><td class="num">10 s</td><td></td></tr>
+          <tr><td>Conexão (limite rígido do app)</td><td class="num">15 s</td><td>Garante que um driver travado não prenda a varredura</td></tr>
+          <tr><td>Cada consulta</td><td class="num">120 s</td><td></td></tr>
+        </tbody>
+      </table></div>
+      <div class="prose"><p class="muted">As conexões usam <code>encrypt: false</code> (e <code>trustServerCertificate: true</code> no modo SQL), como o <code>.exe</code> antigo.</p></div>
+      <h3>Fluxo na tela</h3>
+      <ol>
+        <li>Preencha servidor e autenticação e clique em <strong>Conectar &amp; listar bancos</strong>.</li>
+        <li>O app lista os bancos de usuário (sem <code>master</code>, <code>tempdb</code>, <code>model</code> e <code>msdb</code>), todos marcados.</li>
+        <li>Desmarque o que não quiser analisar e clique em <strong>Iniciar varredura</strong>.</li>
+      </ol>
+      <h3>Permissões necessárias</h3>
+      <div class="tw"><table>
+        <thead><tr><th>Permissão</th><th>Para quê</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">VIEW SERVER STATE</td><td>Estatísticas de queries, índices ausentes, sessões e tempo ligado</td></tr>
+          <tr><td>Usuário em cada banco analisado</td><td>Espaço por tabela e índices não usados</td></tr>
+          <tr><td class="mono">SELECT em msdb.dbo.suspect_pages</td><td>Páginas suspeitas (aba Integridade)</td></tr>
+          <tr><td class="mono">VIEW ANY DEFINITION</td><td>Recomendado, para ver nomes de tabelas e índices de outros schemas</td></tr>
+        </tbody>
+      </table></div>
+      <div class="prose"><p>Se faltar uma permissão, <strong>só a parte afetada falha</strong>. O erro aparece no painel vermelho da Visão Geral e o resto da varredura segue normalmente.</p></div>
+    </section>
+
+    <!-- 5 -->
+    <section id="varredura">
+      <div class="sec-head"><h2><span class="n">5</span>Como funciona uma varredura</h2></div>
+      <h3>Etapas, na ordem</h3>
+      <div class="prose"><p>Com <strong>uma conexão no <code>master</code></strong>, cada etapa isolada (se uma falhar, as outras continuam):</p></div>
+      <ol>
+        <li>Informações do servidor: versão, edição e <strong>tempo ligado</strong> (<code>sys.dm_os_sys_info</code>).</li>
+        <li>Queries lentas: top 30.</li>
+        <li>Índices ausentes: top 30.</li>
+        <li>Tamanho dos bancos (<code>sys.master_files</code>).</li>
+        <li>Conexões (sessões de usuário).</li>
+        <li>Integridade.</li>
+        <li>Estado dos bancos, para saber quais podem ser analisados um a um.</li>
+      </ol>
+      <div class="prose"><p>Depois, <strong>uma conexão por banco</strong> selecionado (ONLINE e com acesso), em sequência:</p></div>
+      <ol start="8">
+        <li>Espaço por tabela.</li>
+        <li>Índices não usados: top 30 <strong>por banco</strong>.</li>
+      </ol>
+      <div class="prose"><p>Por fim, o resultado é gravado no histórico e, se não houve erro, guardado no cache.</p></div>
+
+      <h3>Filtro de bancos</h3>
+      <ul>
+        <li><strong>Nada selecionado:</strong> analisa todos os bancos de usuário.</li>
+        <li><strong>Com seleção:</strong> nas queries lentas e índices ausentes, o filtro entra <strong>no SQL, antes do TOP 30</strong>. Você recebe os 30 piores dos bancos escolhidos. As demais listas são filtradas depois da leitura.</li>
+        <li>Bancos fora de ONLINE ou sem acesso para o login são <strong>pulados</strong> e viram um <span class="chip c-warn">aviso</span>, não um erro.</li>
+      </ul>
+
+      <h3>Trava: uma varredura por vez</h3>
+      <div class="prose"><p>Há uma trava em memória por processo do app. Uma segunda varredura simultânea recebe <em>"Já existe uma varredura em andamento nesta instância…"</em> (HTTP 409). A trava é do <strong>app</strong>, não do SQL Server: duas pessoas usando o mesmo app compartilham a fila, mesmo varrendo servidores diferentes.</p></div>
+
+      <h3>Cache de 20 segundos</h3>
+      <div class="prose"><p>A mesma combinação <strong>servidor + modo + usuário + senha + bancos</strong> varrida de novo em até 20 s devolve o resultado anterior, com o aviso <em>"Resultado reaproveitado…"</em>.</p></div>
+      <ul>
+        <li>A senha entra na chave como hash SHA-256. Uma senha errada <strong>não</strong> recebe o resultado de quem usou a certa.</li>
+        <li>Resultados com qualquer erro não entram no cache, então clicar de novo tenta de verdade.</li>
+        <li>A ordem dos bancos selecionados não importa.</li>
+      </ul>
+
+      <h3>Erros × avisos</h3>
+      <div class="tw"><table>
+        <thead><tr><th>Tipo</th><th>Onde aparece</th><th>Exemplo</th><th>Efeito</th></tr></thead>
+        <tbody>
+          <tr><td><span class="chip c-crit">falha de conexão</span></td><td>toast vermelho</td><td>senha errada, servidor inacessível</td><td>Nada é gravado; HTTP 502</td></tr>
+          <tr><td><span class="chip c-crit">erro parcial</span></td><td>painel vermelho na Visão Geral</td><td>sem permissão em <code>msdb</code></td><td>Grava com o que deu para coletar</td></tr>
+          <tr><td><span class="chip c-warn">aviso</span></td><td>painel amarelo</td><td>banco OFFLINE pulado</td><td>Informativo</td></tr>
+        </tbody>
+      </table></div>
+      <div class="prose"><p class="muted"><strong>Exportar JSON</strong> baixa o resultado completo (<code>scan_dd-mm-aaaa_hh-mm-ss.json</code>), no mesmo formato do histórico.</p></div>
+    </section>
+
+    <!-- 6 -->
+    <section id="telas">
+      <div class="sec-head"><h2><span class="n">6</span>Telas: o que mostram e como ler</h2></div>
+      <h3>Navegação</h3>
+      <ul>
+        <li><strong>Lombada (barra vertical à esquerda):</strong> o primeiro botão abre e fecha o painel de conexão; os demais são as abas.</li>
+        <li><strong>Selo vermelho numérico</strong> na lombada, só quando há algo a tratar. Queries Lentas conta as com média ≥ 1 s. Índices Ausentes conta os de alta prioridade (score &gt; 100.000). Integridade conta os bancos com algum alerta.</li>
+        <li><strong>Tabelas:</strong> clique no cabeçalho para ordenar (de novo, inverte). Arraste a borda direita do cabeçalho para redimensionar.</li>
+        <li><strong>Trechos de SQL:</strong> clique para abrir numa janela com botão <em>Copiar</em>.</li>
+        <li>Botão de tema claro/escuro no canto superior direito. Em telas estreitas, o painel de conexão vira gaveta.</li>
+      </ul>
+    </section>
+
+    <section id="t-geral">
+      <div class="sec-head"><span class="src">resumo de todas as coletas</span><h3 style="margin:0">Visão Geral</h3></div>
+      <div class="prose">
+        <p><strong>Linha de contexto:</strong> servidor, data, se veio do cache, edição e versão, e <strong>desde quando o SQL Server está ligado</strong>. Esse último dado importa porque todas as estatísticas das DMVs zeram no restart.</p>
+        <p><strong>Painéis de erro e aviso:</strong> listam exatamente o que falhou ou foi pulado.</p>
+        <p><strong>Cards:</strong> o mais urgente vira o painel grande. Havendo um segundo problema real, ele ganha um painel médio. Clicar num card abre a aba correspondente.</p>
+      </div>
+      <div class="tw"><table>
+        <thead><tr><th>Card</th><th>Valor</th><th>Cor · urgência</th></tr></thead>
+        <tbody>
+          <tr><td class="k">Bloqueios ativos</td><td>Sessões bloqueadas no momento da varredura</td><td><span class="chip c-crit">4</span> se &gt; 0</td></tr>
+          <tr><td class="k">Integridade</td><td>Bancos com algum alerta</td><td><span class="chip c-crit">4</span> se houver crítico · <span class="chip c-warn">2</span> se só alertas</td></tr>
+          <tr><td class="k">Índices ausentes</td><td>Sugestões listadas; rodapé com as de alta prioridade e o maior ganho</td><td><span class="chip c-crit">3</span> com alta prioridade · <span class="chip c-warn">1</span> com qualquer uma</td></tr>
+          <tr><td class="k">Queries lentas (≥ 1s)</td><td>Queries com média ≥ 1.000 ms</td><td><span class="chip c-crit">3</span> se a pior média ≥ 5.000 ms · <span class="chip c-warn">1</span> se alguma ≥ 1.000 ms</td></tr>
+          <tr><td class="k">Índices não usados</td><td>Quantidade e espaço ocupado</td><td><span class="chip c-info">informativo</span></td></tr>
+          <tr><td class="k">Espaço total</td><td>Dados + log dos bancos selecionados</td><td><span class="chip c-info">informativo</span></td></tr>
+          <tr><td class="k">Bancos analisados</td><td>Bancos com espaço por tabela coletado</td><td><span class="chip c-info">informativo</span></td></tr>
+          <tr><td class="k">Sessões de usuário</td><td>Total e quantas estão executando</td><td><span class="chip c-info">informativo</span></td></tr>
+        </tbody>
+      </table></div>
+      <div class="prose"><p class="muted">Abaixo dos cards: as 5 maiores <strong>médias</strong> de execução, as 5 maiores sugestões de índice, os bloqueios e os problemas de integridade.</p></div>
+    </section>
+
+    <section id="t-lentas">
+      <div class="sec-head"><span class="src">sys.dm_exec_query_stats · dm_exec_sql_text · dm_exec_plan_attributes</span><h3 style="margin:0">Queries Lentas</h3></div>
+      <div class="prose">
+        <p>Estatísticas acumuladas de cada comando que está no <strong>cache de planos</strong>. Entram as <strong>30 que mais somaram tempo de execução</strong> nos bancos de usuário.</p>
+        <p>É um ranking de <strong>consumo total</strong>: uma query de 5 ms executada 1 milhão de vezes pesa mais que uma de 10 s executada uma vez. Por isso a lista mistura queries <strong>lentas</strong> (<span class="chip c-warn">≥ 1 s</span> <span class="chip c-crit">≥ 5 s</span>) e <strong>rápidas porém frequentes</strong> (<span class="chip c-ok">&lt; 1 s</span>). O texto acima da tabela informa quantas das 30 são lentas de fato.</p>
+      </div>
+      <div class="tw"><table>
+        <thead><tr><th>Coluna</th><th>Significado</th></tr></thead>
+        <tbody>
+          <tr><td class="k">Agora</td><td>"rodando há Xs" se essa query estiver executando neste momento</td></tr>
+          <tr><td class="k">Banco</td><td>Banco de contexto em que o comando rodou</td></tr>
+          <tr><td class="k">Média (ms)</td><td>Tempo médio por execução, com selo de severidade</td></tr>
+          <tr><td class="k">Avg CPU (ms)</td><td>CPU média. Muito abaixo da média de tempo significa que a query passa tempo <strong>esperando</strong> (I/O, bloqueio, rede)</td></tr>
+          <tr><td class="k">Avg Reads</td><td>Páginas lidas por execução. Valor alto sugere falta de índice</td></tr>
+          <tr><td class="k">Execuções</td><td>Quantas vezes rodou desde que entrou no cache</td></tr>
+          <tr><td class="k">Tempo total (ms)</td><td>Soma de todas as execuções (critério do ranking)</td></tr>
+          <tr><td class="k">Última execução</td><td>Relógio do servidor</td></tr>
+          <tr><td class="k">Query</td><td>O <strong>comando exato</strong>, não a procedure inteira. Ao abrir, o lote completo aparece embaixo</td></tr>
+        </tbody>
+      </table></div>
+      <h4>Vigia "rodando agora"</h4>
+      <div class="prose"><p>Depois de uma varredura, o app consulta a cada <strong>6 s</strong> as sessões ativas e compara o lote em execução com os lotes das queries <strong>com média ≥ 1 s</strong>. Havendo coincidência, aparece um banner vermelho e a linha sobe para o topo (as que rodam há mais tempo primeiro). A comparação ignora maiúsculas e espaços extras.</p></div>
+      <h4>Como agir</h4>
+      <ul>
+        <li><strong>Média alta e CPU baixa:</strong> investigue esperas (bloqueio, I/O).</li>
+        <li><strong>Reads alto:</strong> veja o plano de execução e a aba Índices Ausentes.</li>
+        <li><strong>Execuções altíssimas com média baixa:</strong> cache na aplicação, lote de chamadas ou procedure mais eficiente.</li>
+      </ul>
+    </section>
+
+    <section id="t-ausentes">
+      <div class="sec-head"><span class="src">sys.dm_db_missing_index_groups · _group_stats · _details</span><h3 style="margin:0">Índices Ausentes</h3></div>
+      <div class="prose"><p>O otimizador registra, a cada compilação, o índice que teria ajudado. Entram as <strong>30 sugestões de maior score</strong> nos bancos selecionados. O score (<a href="#f-score">fórmula</a>) não tem unidade: só serve para comparar sugestões entre si.</p></div>
+      <div class="tw"><table>
+        <thead><tr><th>Faixa de score</th><th>Selo</th><th>Recomendação</th></tr></thead>
+        <tbody>
+          <tr><td class="num">&gt; 100.000</td><td><span class="chip c-crit">alto</span></td><td><strong>Criar primeiro</strong></td></tr>
+          <tr><td class="num">&gt; 10.000 e ≤ 100.000</td><td><span class="chip c-warn">médio</span></td><td><strong>Avaliar</strong>, pesando o custo de escrita da tabela</td></tr>
+          <tr><td class="num">≤ 10.000</td><td><span class="chip c-ok">baixo</span></td><td><strong>Baixa prioridade</strong></td></tr>
+        </tbody>
+      </table></div>
+      <div class="tw"><table>
+        <thead><tr><th>Coluna</th><th>Significado</th></tr></thead>
+        <tbody>
+          <tr><td class="k">Tabela</td><td><code>schema.tabela</code></td></tr>
+          <tr><td class="k">Impacto %</td><td>Redução estimada de custo das queries que pediram o índice</td></tr>
+          <tr><td class="k">Seeks / Scans</td><td>Quantas vezes o otimizador quis esse índice</td></tr>
+          <tr><td class="k">Colunas (eq)</td><td>Usadas com <code>=</code>: vão primeiro na chave</td></tr>
+          <tr><td class="k">Colunas (desig.)</td><td>Usadas com <code>&gt;</code>, <code>&lt;</code>, <code>BETWEEN</code>, <code>&lt;&gt;</code>: vão depois na chave</td></tr>
+          <tr><td class="k">Include</td><td>Colunas só lidas: vão em <code>INCLUDE</code></td></tr>
+          <tr><td class="k">DDL sugerido</td><td>Comando pronto para revisar</td></tr>
+        </tbody>
+      </table></div>
+      <h4>Como o DDL é montado</h4>
+<pre><code>CREATE NONCLUSTERED INDEX [IX_&lt;tabela&gt;_&lt;colunas-chave&gt;]
+ON [banco].[schema].[tabela] (&lt;igualdade&gt;, &lt;desigualdade&gt;)
+INCLUDE (&lt;incluídas&gt;);</code></pre>
+      <div class="prose"><p class="muted">Nome limitado a 128 caracteres, sem caracteres especiais.</p></div>
+      <h4>Regras de bom uso</h4>
+      <ul>
+        <li><strong>Consolide:</strong> a mesma tabela aparecendo várias vezes deve virar um índice só.</li>
+        <li>O DDL é <strong>rascunho</strong>: não considera índices existentes, não otimiza a ordem das colunas e não sugere índice filtrado.</li>
+        <li>Servidor reiniciado há pouco subestima os scores.</li>
+        <li>Crie com <code>WITH (ONLINE = ON)</code> (Enterprise), teste em homologação e confirme que a sugestão sumiu na varredura seguinte.</li>
+      </ul>
+    </section>
+
+    <section id="t-naousados">
+      <div class="sec-head"><span class="src">sys.indexes · sys.dm_db_index_usage_stats · dm_db_partition_stats</span><h3 style="margin:0">Índices Não Usados</h3></div>
+      <div class="prose"><p>Consultado <strong>dentro de cada banco</strong>. Entra na lista o índice que atende a <strong>todos</strong> os critérios:</p></div>
+      <ul>
+        <li>é <strong>não clusterizado</strong> (o heap e o clusterizado são a própria tabela);</li>
+        <li>não é PRIMARY KEY, UNIQUE nem UNIQUE CONSTRAINT (garantem regra de dados);</li>
+        <li>não está desabilitado nem é hipotético, e pertence a tabela de usuário;</li>
+        <li>tem <strong>seeks + scans + lookups = 0</strong> desde o último restart.</li>
+      </ul>
+      <div class="prose"><p>São até <strong>30 por banco</strong>, com os mais atualizados primeiro e depois os maiores.</p></div>
+      <h4>Recomendação (avaliada nesta ordem)</h4>
+      <div class="tw"><table>
+        <thead><tr><th>Condição</th><th>Recomendação</th></tr></thead>
+        <tbody>
+          <tr><td>SQL Server ligado há <strong>menos de 7 dias</strong></td><td><span class="chip c-info">Aguardar</span> ainda não há evidência</td></tr>
+          <tr><td>Updates &gt; 10.000 <strong>ou</strong> tamanho &gt; 100 MB</td><td><span class="chip c-crit">Remover (alta)</span></td></tr>
+          <tr><td>Updates &gt; 1.000 <strong>ou</strong> tamanho &gt; 10 MB</td><td><span class="chip c-warn">Remover</span></td></tr>
+          <tr><td>Demais</td><td><span class="chip c-ok">Baixo impacto</span></td></tr>
+        </tbody>
+      </table></div>
+      <div class="note"><strong>Por que muitas atualizações significa "remover"</strong>Leituras e atualizações são contadas na <strong>mesma janela</strong> (desde o restart). Um índice que recebeu muitas atualizações e nenhuma leitura é o que mais custa sem devolver nada, logo é o <em>melhor</em> candidato a remoção. O risco de restart recente é tratado à parte, pelo tempo ligado.</div>
+      <div class="tw"><table>
+        <thead><tr><th>Tempo ligado</th><th>Mensagem no painel</th></tr></thead>
+        <tbody>
+          <tr><td>desconhecido</td><td>Confirme antes de remover (varredura antiga ou sem permissão)</td></tr>
+          <tr><td class="num">&lt; 7 dias</td><td>Ainda não dá para concluir</td></tr>
+          <tr><td class="num">7 a 30 dias</td><td>Evidência parcial: rotinas mensais podem não ter rodado</td></tr>
+          <tr><td class="num">≥ 30 dias</td><td>Janela suficiente para ao menos um ciclo mensal</td></tr>
+        </tbody>
+      </table></div>
+      <h4>Procedimento seguro</h4>
+<pre><code>ALTER INDEX [nome] ON [schema].[tabela] DISABLE;   -- 1. desativa
+-- 2. monitore por ~30 dias
+DROP INDEX [nome] ON [schema].[tabela];            -- 3. se nada piorou
+ALTER INDEX [nome] ON [schema].[tabela] REBUILD;   -- para voltar atrás</code></pre>
+      <div class="prose"><p class="muted">Cuidado extra com índices citados em hints (<code>WITH (INDEX=...)</code>) e com os que apoiam FOREIGN KEY em exclusões na tabela pai.</p></div>
+    </section>
+
+    <section id="t-espaco">
+      <div class="sec-head"><span class="src">sys.master_files · sys.partitions · sys.allocation_units</span><h3 style="margin:0">Espaço</h3></div>
+      <div class="prose"><p><strong>Tamanho por banco</strong> é o <strong>tamanho físico dos arquivos</strong> (.mdf/.ndf = dados, .ldf = log), incluindo espaço reservado e ainda não usado. A barra mostra a proporção dados/log; passe o mouse para ver os valores.</p></div>
+      <div class="tw"><table>
+        <thead><tr><th>Top tabelas · coluna</th><th>Cálculo</th></tr></thead>
+        <tbody>
+          <tr><td class="k">Linhas</td><td>Soma das linhas do heap/clusterizado (todas as partições)</td></tr>
+          <tr><td class="k">Total (MB)</td><td>Páginas <strong>reservadas</strong> da tabela + todos os índices + LOB + row-overflow</td></tr>
+          <tr><td class="k">Usado (MB)</td><td>Páginas <strong>usadas</strong> das mesmas estruturas</td></tr>
+          <tr><td class="k">Dados (MB)</td><td>Páginas de dados do heap/clusterizado</td></tr>
+        </tbody>
+      </table></div>
+      <div class="note info"><strong>A soma das tabelas nunca bate com o tamanho do banco</strong>O arquivo inclui o log e o espaço livre. Diferença grande significa espaço livre no arquivo.</div>
+      <div class="tw"><table>
+        <thead><tr><th>Sugestão</th><th>Condição</th><th>Texto</th></tr></thead>
+        <tbody>
+          <tr><td class="k">Log maior que dados</td><td>log &gt; dados <strong>e</strong> log ≥ 1 GB</td><td>FULL/BULK_LOGGED: verificar backup de log. SIMPLE: transação longa ou carga grande (<code>log_reuse_wait_desc</code>)</td></tr>
+          <tr><td class="k">Banco grande</td><td>total ≥ 10 GB</td><td>Particionamento, arquivamento, filegroups para dados frios</td></tr>
+          <tr><td class="k">Shrink</td><td>sempre</td><td>Só do log, após backup de log. <strong>Nunca do .mdf</strong></td></tr>
+          <tr><td class="k">Compressão</td><td>sempre</td><td>ROW/PAGE; estimar com <code>sp_estimate_data_compression_savings</code></td></tr>
+        </tbody>
+      </table></div>
+    </section>
+
+    <section id="t-conexoes">
+      <div class="sec-head"><span class="src">sys.dm_exec_sessions · dm_exec_requests</span><h3 style="margin:0">Conexões</h3></div>
+      <div class="prose"><p>Retrato das <strong>sessões de usuário no momento da varredura</strong>. Ficam de fora sessões de sistema, sessões em bancos de sistema e a sessão do próprio scanner.</p></div>
+      <div class="tw"><table>
+        <thead><tr><th>Coluna</th><th>Significado</th></tr></thead>
+        <tbody>
+          <tr><td class="k">Session ID</td><td>Vermelho se a sessão está bloqueada</td></tr>
+          <tr><td class="k">Status</td><td><code>running</code> executando · <code>sleeping</code> conectada e ociosa · <code>dormant</code></td></tr>
+          <tr><td class="k">CPU (ms)</td><td>CPU acumulada <strong>da sessão inteira</strong> desde o login</td></tr>
+          <tr><td class="k">Elapsed (s)</td><td>Tempo acumulado de execução da sessão</td></tr>
+          <tr><td class="k">Wait Type</td><td>Espera atual. <code>LCK_M_X</code> = esperando lock; <code>PAGEIOLATCH_*</code> = esperando disco</td></tr>
+          <tr><td class="k">Bloqueado por</td><td>Sessão bloqueadora + login@host. Clique para ver a query dela</td></tr>
+          <tr><td class="k">Query</td><td>Comando <strong>em execução</strong> (vazio se a sessão está ociosa)</td></tr>
+        </tbody>
+      </table></div>
+      <div class="prose"><p class="muted">A tabela abre com as bloqueadas no topo. Para acompanhar em tempo real, use o Monitor ao Vivo.</p></div>
+    </section>
+
+    <section id="t-live">
+      <div class="sec-head"><span class="src">sessions · requests · dm_exec_connections.most_recent_sql_handle</span><h3 style="margin:0">Monitor ao Vivo</h3></div>
+      <div class="prose">
+        <p>Não depende da varredura: basta servidor e credenciais preenchidos. Clique em <strong>Iniciar</strong>. O app consulta a cada <strong>4 s</strong>, e a próxima consulta só sai depois que a anterior responde, para não empilhar conexões num servidor lento. <strong>Parar</strong> ou trocar de aba encerra.</p>
+        <p>Indicadores: sessões de usuário, bloqueadas agora e <strong>bloqueadores-raiz</strong>.</p>
+      </div>
+      <div class="tw"><table>
+        <thead><tr><th>Conceito</th><th>Definição</th></tr></thead>
+        <tbody>
+          <tr><td class="k">Bloqueada</td><td><code>blocking_session_id &gt; 0</code> e diferente da própria sessão</td></tr>
+          <tr><td class="k">Bloqueador-raiz</td><td>Bloqueia alguém e <strong>não está bloqueado por ninguém</strong>. Resolvê-lo desfaz a cadeia. Aparece com ⚠ e selo amarelo</td></tr>
+          <tr><td class="k">Bloqueador ocioso</td><td>Não tem comando em execução: quase sempre uma <strong>transação aberta sem COMMIT/ROLLBACK</strong>. O cartão mostra o <strong>último comando</strong> que ele enviou</td></tr>
+          <tr><td class="k">Não conta</td><td>ID negativo (-2 transação distribuída órfã, -3/-4 estados internos) e auto-bloqueio por paralelismo</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+
+    <section id="t-integridade">
+      <div class="sec-head"><span class="src">sys.databases · msdb.dbo.suspect_pages · DATABASEPROPERTYEX('LastGoodCheckDbTime')</span><h3 style="margin:0">Integridade</h3></div>
+      <div class="prose"><p>Páginas suspeitas consideram os eventos 1, 2 e 3 (erro 823/824, checksum inválido, torn page). O diagnóstico segue esta ordem de gravidade:</p></div>
+      <div class="tw"><table>
+        <thead><tr><th class="num">#</th><th>Condição</th><th>Mensagem</th><th>Gravidade</th></tr></thead>
+        <tbody>
+          <tr><td class="num">1</td><td>Páginas suspeitas &gt; 0</td><td>Páginas suspeitas detectadas</td><td><span class="chip c-crit">crítico</span></td></tr>
+          <tr><td class="num">2</td><td>Estado ≠ ONLINE</td><td>Banco não está ONLINE</td><td><span class="chip c-crit">crítico</span></td></tr>
+          <tr><td class="num">3</td><td>PAGE_VERIFY ≠ CHECKSUM</td><td>PAGE_VERIFY não é CHECKSUM</td><td><span class="chip c-warn">alerta</span></td></tr>
+          <tr><td class="num">4</td><td>CHECKDB nunca executado</td><td>DBCC CHECKDB nunca executado</td><td><span class="chip c-warn">alerta</span></td></tr>
+          <tr><td class="num">5</td><td>Último CHECKDB com sucesso há <strong>mais de 7 dias</strong></td><td>Último CHECKDB há N dias</td><td><span class="chip c-warn">alerta</span></td></tr>
+        </tbody>
+      </table></div>
+      <ul>
+        <li>A coluna <strong>Diagnóstico</strong> mostra o item mais grave e "(+N)" se houver outros. Passe o mouse para ver todos.</li>
+        <li>"Último CHECKDB" fica <strong>desconhecido</strong> em versões anteriores ao SQL Server 2016 SP2 ou com o banco fora de ONLINE. Nesses casos não há alerta.</li>
+        <li>Linhas críticas ficam em vermelho e alertas em amarelo.</li>
+      </ul>
+      <div class="tw"><table>
+        <thead><tr><th>Problema</th><th>Comando sugerido</th></tr></thead>
+        <tbody>
+          <tr><td>Não ONLINE</td><td class="mono">SELECT name, state_desc, user_access_desc FROM sys.databases WHERE name = N'…';</td></tr>
+          <tr><td>Páginas suspeitas / CHECKDB atrasado</td><td class="mono">DBCC CHECKDB (N'…') WITH NO_INFOMSGS, ALL_ERRORMSGS;</td></tr>
+          <tr><td>PAGE_VERIFY</td><td class="mono">ALTER DATABASE […] SET PAGE_VERIFY CHECKSUM;</td></tr>
+        </tbody>
+      </table></div>
+      <div class="note crit"><strong>REPAIR_ALLOW_DATA_LOSS pode destruir dados</strong>Use só como último recurso, com backup e depois de avaliar o restore.</div>
+      <div class="prose"><p class="muted"><strong>Relação com o Backup Exec:</strong> o erro <code>0xe0008443 - SQL Database consistency checks have failed</code> costuma ter como causa páginas suspeitas, PAGE_VERIFY diferente de CHECKSUM ou banco fora de ONLINE, justamente o que esta aba verifica.</p></div>
+    </section>
+
+    <!-- 7 -->
+    <section id="regras">
+      <div class="sec-head"><span class="src">lib/rules.ts · RULES</span><h2><span class="n">7</span>Regras de negócio: referência rápida</h2></div>
+      <div class="tw"><table>
+        <thead><tr><th>Regra</th><th class="num">Valor</th><th>Onde é usada</th></tr></thead>
+        <tbody>
+          <tr><td>Cache de varredura</td><td class="num">20 s</td><td>varredura</td></tr>
+          <tr><td>Top queries lentas</td><td class="num">30</td><td>servidor todo, após o filtro de bancos</td></tr>
+          <tr><td>Top índices ausentes</td><td class="num">30</td><td>servidor todo, após o filtro de bancos</td></tr>
+          <tr><td>Top índices não usados</td><td class="num">30 por banco</td><td>varredura</td></tr>
+          <tr><td>Query lenta (alerta)</td><td class="num">média ≥ 1.000 ms</td><td>selo, card, lombada, vigia, histórico</td></tr>
+          <tr><td>Query lenta (crítica)</td><td class="num">média ≥ 5.000 ms</td><td>selo, urgência do card</td></tr>
+          <tr><td>Índice ausente médio</td><td class="num">score &gt; 10.000</td><td>selo, sugestões</td></tr>
+          <tr><td>Índice ausente alto</td><td class="num">score &gt; 100.000</td><td>selo, card, lombada, histórico</td></tr>
+          <tr><td>Não usado: tempo mínimo ligado</td><td class="num">7 dias</td><td>"Aguardar"</td></tr>
+          <tr><td>Não usado: tempo confiável</td><td class="num">30 dias</td><td>painel de observação</td></tr>
+          <tr><td>Não usado: updates médio / alto</td><td class="num">&gt; 1.000 / &gt; 10.000</td><td>recomendação</td></tr>
+          <tr><td>Não usado: tamanho médio / alto</td><td class="num">&gt; 10 MB / &gt; 100 MB</td><td>recomendação, selo de tamanho</td></tr>
+          <tr><td>Banco grande</td><td class="num">≥ 10.240 MB</td><td>sugestão de espaço</td></tr>
+          <tr><td>Log pesado</td><td class="num">log &gt; dados e ≥ 1.024 MB</td><td>sugestão de espaço</td></tr>
+          <tr><td>CHECKDB atrasado</td><td class="num">&gt; 7 dias</td><td>integridade</td></tr>
+          <tr><td>Monitor ao vivo</td><td class="num">4 s</td><td>live</td></tr>
+          <tr><td>Vigia de query lenta</td><td class="num">6 s</td><td>queries lentas</td></tr>
+          <tr><td>Bancos de sistema</td><td class="num">id 1–4 e 32767</td><td>sempre excluídos</td></tr>
+          <tr><td>Limite de conexão</td><td class="num">15 s</td><td>conexão</td></tr>
+          <tr><td>Limite por consulta</td><td class="num">120 s</td><td>conexão</td></tr>
+          <tr><td>Histórico listado</td><td class="num">100 recentes</td><td>histórico</td></tr>
+          <tr><td>Gráfico do histórico</td><td class="num">20 do servidor</td><td>histórico</td></tr>
+          <tr><td>Rótulo do histórico</td><td class="num">200 caracteres</td><td>histórico</td></tr>
+        </tbody>
+      </table></div>
+      <div class="note"><strong>Calibração do corte "alto" de índice ausente</strong>Nas varreduras de <code>172.16.5.150\prdb01</code> gravadas até 11/09/2026, <strong>as 30 sugestões ficam acima de 100.000</strong>. Nesse ambiente o corte não separa prioridades. Para diferenciar, aumente <code>RULES.missing.highScore</code> (por exemplo, para 1.000.000).</div>
+    </section>
+
+    <!-- 8 -->
+    <section id="formulas">
+      <div class="sec-head"><h2><span class="n">8</span>Fórmulas</h2></div>
+      <div class="prose"><p class="muted">Unidades de origem: tempos de <code>dm_exec_query_stats</code> em microssegundos, espaço em páginas de 8 KB, sessões em milissegundos.</p></div>
+      <h3>Queries lentas</h3>
+      <div class="formula">
+        <span class="l">Média (ms)</span><span>total_elapsed_time ÷ execution_count ÷ 1000</span>
+        <span class="l">Avg CPU (ms)</span><span>total_worker_time ÷ execution_count ÷ 1000</span>
+        <span class="l">Avg Reads</span><span>total_logical_reads ÷ execution_count</span>
+        <span class="l">Tempo total (ms)</span><span>total_elapsed_time ÷ 1000</span>
+        <span class="l">Comando</span><span>SUBSTRING(lote, start_offset/2 + 1, (fim − start_offset)/2 + 1); fim = DATALENGTH(lote) quando end_offset = −1</span>
+        <span class="l">Banco</span><span>atributo 'dbid' de dm_exec_plan_attributes(plan_handle)</span>
+      </div>
+      <h3 id="f-score">Score de índice ausente</h3>
+      <div class="formula">
+        <span class="l">score</span><span>avg_total_user_cost × avg_user_impact × (user_seeks + user_scans)</span>
+      </div>
+      <ul>
+        <li><code>avg_total_user_cost</code>: custo médio, em unidades do otimizador, das queries que pediram o índice.</li>
+        <li><code>avg_user_impact</code>: redução estimada em <strong>%</strong> (0–100). <strong>Não</strong> é dividido por 100; os cortes 10.000/100.000 foram calibrados nessa escala.</li>
+        <li><code>user_seeks + user_scans</code>: frequência.</li>
+      </ul>
+      <div class="note info"><strong>Exemplo</strong>custo 50 × impacto 90 × 30 buscas = <strong>135.000</strong>, portanto <span class="chip c-crit">alta prioridade</span>.</div>
+      <h3>Espaço</h3>
+      <div class="formula">
+        <span class="l">MB do arquivo</span><span>SUM(size) × 8 ÷ 1024 (dados: type = 0 · log: type = 1)</span>
+        <span class="l">Total tabela</span><span>SUM(total_pages) × 8 ÷ 1024 (todos os índices + LOB + overflow)</span>
+        <span class="l">Usado tabela</span><span>SUM(used_pages) × 8 ÷ 1024</span>
+        <span class="l">Dados tabela</span><span>SUM(data_pages dos index_id 0/1) × 8 ÷ 1024</span>
+        <span class="l">Linhas</span><span>SUM(rows) de sys.partitions com index_id 0/1</span>
+        <span class="l">Índice (MB)</span><span>SUM(reserved_page_count) × 8 ÷ 1024 (todas as partições)</span>
+        <span class="l">Barra do banco</span><span>total do banco ÷ maior banco × 100 %</span>
+      </div>
+      <h3>Sessões, servidor e histórico</h3>
+      <div class="formula">
+        <span class="l">Memória (KB)</span><span>memory_usage × 8</span>
+        <span class="l">Elapsed (s)</span><span>total_elapsed_time ÷ 1000 (inteiro)</span>
+        <span class="l">Wait (s)</span><span>wait_time ÷ 1000 (inteiro)</span>
+        <span class="l">Tempo ligado</span><span>DATEDIFF(minute, sqlserver_start_time, GETDATE()) ÷ 1440</span>
+        <span class="l">Idade do CHECKDB</span><span>DATEDIFF(day, LastGoodCheckDbTime, GETDATE())</span>
+        <span class="l">Variação</span><span>B − A · (B − A) ÷ A × 100 % ("–" quando A = 0)</span>
+      </div>
+      <ul>
+        <li>Tempo ligado e idade do CHECKDB são calculados <strong>no relógio do servidor</strong>, o que evita erro de fuso horário.</li>
+        <li>Decimais chegam arredondados em 2 casas e contagens em inteiros. Colunas BIGINT são convertidas de texto para número, senão a ordenação ficaria alfabética.</li>
+        <li>Números em pt-BR (<code>1.234,56</code>). Na Visão Geral, "mil", "mi", "bi". MB ≥ 1.024 aparece em GB. Datas do SQL Server no relógio do servidor.</li>
+      </ul>
+    </section>
+
+    <!-- 9 -->
+    <section id="historico">
+      <div class="sec-head"><span class="src">SQLite · tabela scans</span><h2><span class="n">9</span>Histórico de varreduras</h2></div>
+      <div class="tw"><table>
+        <thead><tr><th>Coluna</th><th>Conteúdo</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">id</td><td>Sequencial</td></tr>
+          <tr><td class="mono">scanned_at</td><td><code>dd/mm/aaaa hh:mm:ss</code> (relógio do servidor do app)</td></tr>
+          <tr><td class="mono">label</td><td>Rótulo editável; começa igual a <code>scanned_at</code></td></tr>
+          <tr><td class="mono">server</td><td>Servidor informado</td></tr>
+          <tr><td class="mono">payload</td><td>JSON completo do resultado (<strong>sem</strong> senha)</td></tr>
+          <tr><td class="mono">summary</td><td>Indicadores resumidos, usados no gráfico e na comparação</td></tr>
+        </tbody>
+      </table></div>
+      <ul>
+        <li><strong>Toda varredura que conectou é gravada</strong>, inclusive com erro parcial. Falha de conexão não é gravada, nem resultado vindo do cache.</li>
+        <li>Não há expurgo automático; a tela lista as <strong>100 mais recentes</strong>.</li>
+        <li>A coluna <code>summary</code> é criada sozinha, e as varreduras antigas são resumidas na primeira abertura do histórico.</li>
+      </ul>
+      <div class="tw"><table>
+        <thead><tr><th>Função</th><th>Como usar</th></tr></thead>
+        <tbody>
+          <tr><td class="k">Evolução</td><td>Gráfico das últimas 20 varreduras <strong>do servidor escolhido</strong>: queries lentas (≥ 1 s), índices ausentes de alta prioridade e sessões bloqueadas. Precisa de pelo menos 2 varreduras</td></tr>
+          <tr><td class="k">Comparar</td><td>Marque 2 e clique em "Comparar selecionadas". <strong>A = a mais antiga, B = a mais recente</strong>, qualquer que seja a ordem dos cliques. Marcar uma terceira desmarca a mais antiga</td></tr>
+          <tr><td class="k">Variação</td><td><span class="chip c-crit">▲ piorou</span> <span class="chip c-ok">▼ melhorou</span>. Sessões e tamanho total ficam em cinza, porque aumentar não é necessariamente ruim</td></tr>
+          <tr><td class="k">Servidores diferentes</td><td>Aviso amarelo: a variação não indica melhora nem piora</td></tr>
+          <tr><td class="k">Ver</td><td>Carrega a varredura antiga em todas as abas</td></tr>
+          <tr><td class="k">Renomear</td><td>Clique no rótulo, edite e confirme com Enter ou clicando fora</td></tr>
+          <tr><td class="k">Excluir</td><td>Lixeira, com confirmação. Não tem desfazer</td></tr>
+        </tbody>
+      </table></div>
+      <div class="prose"><p class="muted"><strong>Métricas comparadas:</strong> queries lentas (≥ 1 s), maior média de query, índices ausentes de alta prioridade e listados, índices não usados, alertas de integridade, sessões bloqueadas, sessões de usuário e tamanho total. <strong>Varreduras de antes de 16/09/2026</strong> abrem normalmente, mas sem tempo ligado, sem data de CHECKDB e com a query lenta mostrando o lote inteiro.</p></div>
+    </section>
+
+    <!-- 10 -->
+    <section id="api">
+      <div class="sec-head"><h2><span class="n">10</span>API HTTP</h2></div>
+      <div class="tw"><table>
+        <thead><tr><th>Rota</th><th>Método</th><th>Corpo</th><th>Resposta</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">/api/connect</td><td class="mono">POST</td><td class="mono">server, authMode, user, password</td><td><code>{ok, databases[]}</code> ou <code>{ok:false, error}</code></td></tr>
+          <tr><td class="mono">/api/scan</td><td class="mono">POST</td><td class="mono">…, databases[], force</td><td><code>ScanResult</code> · <span class="chip c-warn">400</span> sem servidor · <span class="chip c-warn">409</span> em andamento · <span class="chip c-crit">502</span> falha de conexão · <span class="chip c-crit">500</span> inesperado</td></tr>
+          <tr><td class="mono">/api/live</td><td class="mono">POST</td><td class="mono">server, authMode, user, password</td><td><code>{ok, sessions[], blocked_count, head_blockers[]}</code></td></tr>
+          <tr><td class="mono">/api/history</td><td class="mono">GET</td><td>—</td><td><code>{ok, scans[]}</code> com <code>summary</code></td></tr>
+          <tr><td class="mono">/api/history/:id</td><td class="mono">GET</td><td>—</td><td><code>{ok, data, label}</code></td></tr>
+          <tr><td class="mono">/api/history/:id</td><td class="mono">PATCH</td><td class="mono">label</td><td><code>{ok}</code></td></tr>
+          <tr><td class="mono">/api/history/:id</td><td class="mono">DELETE</td><td>—</td><td><code>{ok}</code></td></tr>
+        </tbody>
+      </table></div>
+      <div class="prose"><p class="muted"><code>force: true</code> ignora o cache, mas não a trava. <code>ScanResult</code> traz <code>slow_queries</code>, <code>missing_indexes</code>, <code>unused_indexes</code>, <code>table_space</code>, <code>db_sizes</code>, <code>connections</code>, <code>integrity</code>, <code>server_info</code>, <code>server</code>, <code>scanned_at</code>, <code>errors</code>, <code>notices</code> e <code>from_cache</code>. Os tipos completos estão em <code>lib/types.ts</code>.</p></div>
+    </section>
+
+    <!-- 11 -->
+    <section id="seguranca">
+      <div class="sec-head"><h2><span class="n">11</span>Segurança</h2></div>
+      <ul>
+        <li><strong>Não há login no app.</strong> Quem alcança a porta usa credenciais que ele mesmo digitar e vê o histórico gravado: nomes de tabelas, textos de queries, logins e hosts. <strong>Não exponha à internet</strong>; use rede interna, VPN ou proxy com autenticação.</li>
+        <li><strong>Senhas não são gravadas</strong> no histórico nem no JSON. Ficam na memória do navegador e, no servidor, só como hash na chave do cache.</li>
+        <li><strong>Autenticação Windows:</strong> todo usuário do app age com a conta do processo do servidor. Rode com uma conta de privilégio mínimo (<code>VIEW SERVER STATE</code> + leitura).</li>
+        <li><strong>Textos de query podem conter dados sensíveis</strong> (literais com CPF, e-mail etc.). Trate o <code>historico.db</code> e os JSON exportados como dados internos.</li>
+        <li>Nomes de banco chegam ao SQL <strong>como parâmetros</strong>, sem concatenação. Nos comandos sugeridos, nomes são escapados.</li>
+        <li>Conexões sem TLS. Em rede não confiável, avalie habilitar criptografia em <code>lib/db/connection.ts</code>.</li>
+      </ul>
+    </section>
+
+    <!-- 12 -->
+    <section id="limites">
+      <div class="sec-head"><h2><span class="n">12</span>Limitações conhecidas</h2></div>
+      <ol>
+        <li><strong>Tudo zera no restart</strong> do SQL Server. <code>DBCC FREEPROCCACHE</code>, pressão de memória e recompilação também tiram queries do cache.</li>
+        <li>SQL ad-hoc não parametrizado (<code>WHERE id = 1</code>, <code>WHERE id = 2</code>) aparece em linhas separadas.</li>
+        <li>Planos com <code>OPTION (RECOMPILE)</code> ou procedures <code>WITH RECOMPILE</code> não aparecem.</li>
+        <li>O SQL Server guarda no máximo cerca de 600 grupos de sugestões de índice, não sugere filtrados nem columnstore e ignora índices existentes.</li>
+        <li>Índices não usados: até 30 por banco, então a lista pode não ser completa.</li>
+        <li>Conexões: retrato de um instante, com CPU e tempo acumulados da sessão. Sessões no <code>master</code> não aparecem.</li>
+        <li>O Monitor ao Vivo não filtra pelos bancos selecionados.</li>
+        <li>Uma varredura por vez por processo, compartilhada entre todos os usuários.</li>
+        <li>Autenticação Windows exige ODBC Driver 17 e o app no Windows; não funciona no Docker.</li>
+        <li>Instância só com memória compartilhada (sem TCP/IP) não conecta. O app avisa após 15 s.</li>
+        <li>Data do CHECKDB só a partir do SQL Server 2016 SP2.</li>
+        <li>O histórico cresce sem limite no disco.</li>
+      </ol>
+    </section>
+
+    <!-- 13 -->
+    <section id="faq">
+      <div class="sec-head"><h2><span class="n">13</span>Perguntas frequentes</h2></div>
+      <div class="faq">
+        <details><summary>O scanner pode deixar o servidor lento?</summary><p>As consultas são só de leitura e leves, mas percorrem o cache de planos inteiro. Com um cache enorme, a coleta pode levar alguns segundos de CPU. Evite rodar em loop no horário de pico.</p></details>
+        <details><summary>Por que a aba Queries Lentas tem queries rápidas?</summary><p>O ranking é por tempo total consumido. Uma query de 3 ms executada milhões de vezes pesa mais que uma de 2 s executada uma vez. O selo verde indica média baixa, e o card e a lombada contam só as com média ≥ 1 s.</p></details>
+        <details><summary>Por que o número de queries lentas é sempre perto de 30?</summary><p>30 é o tamanho do ranking. O indicador de "lentas" é o que conta as de média ≥ 1 s.</p></details>
+        <details><summary>Criei o índice sugerido e ele ainda aparece.</summary><p>As sugestões persistem até o restart ou até o otimizador recompilar as queries. Varra de novo depois de algum uso. Se continuar, confira se as colunas e a ordem batem.</p></details>
+        <details><summary>O DDL sugerido pode ser executado direto?</summary><p>Não sem revisão. Confira índices parecidos que já existem, consolide sugestões da mesma tabela, ajuste o nome e teste em homologação.</p></details>
+        <details><summary>Score de 2 milhões significa 2 milhões de quê?</summary><p>De nada: é um número relativo (custo × % × frequência) usado só para ordenar sugestões.</p></details>
+        <details><summary>Por que um índice com 50.000 atualizações aparece como "Remover (alta)"? Antes era "Manter".</summary><p>A regra antiga estava invertida. Leituras e atualizações são contadas na mesma janela. Com 50.000 atualizações e zero leituras, o índice custou muito e não serviu para nada. O risco de restart recente agora é tratado pelo tempo ligado: menos de 7 dias vira "Aguardar".</p></details>
+        <details><summary>Por que todos os índices estão "Aguardar"?</summary><p>O SQL Server foi reiniciado há menos de 7 dias. Espere acumular uso.</p></details>
+        <details><summary>Posso remover um "Remover (alta)" sem medo?</summary><p>Desabilite primeiro, monitore cerca de 30 dias e só então remova. Considere rotinas trimestrais ou anuais, hints e FKs.</p></details>
+        <details><summary>A soma das tabelas não bate com o tamanho do banco. Está errado?</summary><p>Não. O tamanho do banco é o dos arquivos, que inclui log e espaço livre. A soma das tabelas é só o que elas ocupam.</p></details>
+        <details><summary>O log está maior que os dados. O que faço?</summary><p>Veja o recovery model mostrado na sugestão. Em FULL, garanta backups de log periódicos e, se precisar, faça <code>DBCC SHRINKFILE</code> do log. Em SIMPLE, procure transação longa (<code>DBCC OPENTRAN</code>, <code>log_reuse_wait_desc</code>). Nunca faça shrink do arquivo de dados.</p></details>
+        <details><summary>Por que o banco X não aparece em "Top tabelas"?</summary><p>Ou ele está OFFLINE ou sem acesso para o login (há um aviso amarelo na Visão Geral), ou a coleta falhou (painel vermelho com o motivo).</p></details>
+        <details><summary>O que é bloqueador-raiz?</summary><p>A sessão no início da cadeia: bloqueia outras e não está bloqueada. Resolva-a com COMMIT/ROLLBACK na aplicação ou, em último caso, <code>KILL &lt;id&gt;</code> depois de avaliar o impacto. A cadeia se desfaz.</p></details>
+        <details><summary>O bloqueador aparece "ocioso". O que significa?</summary><p>A sessão não executa nada, mas segura locks, quase sempre por uma transação aberta esquecida pela aplicação. A query exibida é o último comando que ela enviou.</p></details>
+        <details><summary>O Monitor ao Vivo precisa de varredura?</summary><p>Não. Só de servidor e credenciais preenchidos.</p></details>
+        <details><summary>"Já existe uma varredura em andamento". Quem está varrendo?</summary><p>Outra pessoa ou outra aba usando o mesmo app. Aguarde terminar; a trava é por processo do app.</p></details>
+        <details><summary>"Resultado reaproveitado". Os dados são velhos?</summary><p>São de no máximo 20 segundos atrás, com exatamente os mesmos parâmetros.</p></details>
+        <details><summary>"Ligado desde" e "último CHECKDB" estão em qual fuso?</summary><p>No relógio do SQL Server.</p></details>
+        <details><summary>O CHECKDB aparece "desconhecido".</summary><p>A versão é anterior ao SQL Server 2016 SP2, o banco não está ONLINE, ou a varredura é antiga.</p></details>
+        <details><summary>As senhas ficam salvas?</summary><p>Não. Nem no histórico, nem no JSON exportado.</p></details>
+        <details><summary>A autenticação Windows usa a conta de quem abriu o navegador?</summary><p>Não. Usa a conta de quem roda o servidor do app.</p></details>
+        <details><summary>Posso apagar o historico.db?</summary><p>Sim, com o app parado. Ele é recriado vazio na próxima execução.</p></details>
+        <details><summary>Onde mudo os limites (1 s, 100.000, 7 dias…)?</summary><p>Em <code>lib/rules.ts</code> (<code>RULES</code>). Depois atualize a seção 7 desta documentação e o arquivo <code>docs/DOCUMENTACAO.md</code>.</p></details>
+      </div>
+    </section>
+
+    <!-- 14 -->
+    <section id="problemas">
+      <div class="sec-head"><h2><span class="n">14</span>Solução de problemas</h2></div>
+      <div class="tw"><table>
+        <thead><tr><th>Sintoma</th><th>Causa provável</th><th>Ação</th></tr></thead>
+        <tbody>
+          <tr><td>"Tempo esgotado ao conectar (15s)"</td><td>Servidor inacessível, porta errada, TCP/IP desabilitado, SQL Browser parado</td><td>Teste com <code>host,porta</code>; habilite TCP/IP no SQL Server Configuration Manager; libere o firewall</td></tr>
+          <tr><td>"Login failed for user"</td><td>Usuário ou senha errados, login desabilitado</td><td>Confira no SSMS</td></tr>
+          <tr><td>"Could not connect (sequence)"</td><td>Porta fechada</td><td>Informe <code>host,porta</code></td></tr>
+          <tr><td>Windows: "Data source name not found"</td><td>ODBC Driver 17 ausente</td><td>Instale o ODBC Driver 17 for SQL Server</td></tr>
+          <tr><td>Painel "Queries lentas: … VIEW SERVER STATE"</td><td>Falta permissão</td><td><code>GRANT VIEW SERVER STATE TO [login]</code></td></tr>
+          <tr><td>Painel "Integridade: … msdb"</td><td>Sem leitura em <code>msdb.dbo.suspect_pages</code></td><td>Conceda SELECT ou ignore essa parte</td></tr>
+          <tr><td>"Banco 'X': … not able to access"</td><td>Login sem usuário no banco</td><td>Crie o usuário ou desmarque o banco</td></tr>
+          <tr><td>Aviso "Banco 'X' ignorado … OFFLINE"</td><td>Banco fora de ONLINE</td><td>Informativo; veja a aba Integridade</td></tr>
+          <tr><td>Gráfico vazio</td><td>Menos de 2 varreduras daquele servidor</td><td>Faça mais varreduras</td></tr>
+          <tr><td>Tabelas ordenando estranho</td><td>Varredura muito antiga (valores como texto)</td><td>Faça uma nova varredura</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+
+    <!-- 15 -->
+    <section id="glossario">
+      <div class="sec-head"><h2><span class="n">15</span>Glossário</h2></div>
+      <div class="tw"><table>
+        <thead><tr><th>Termo</th><th>Significado</th></tr></thead>
+        <tbody>
+          <tr><td class="k">DMV</td><td>Dynamic Management View: visão interna com estatísticas do SQL Server</td></tr>
+          <tr><td class="k">Plan cache</td><td>Memória onde o SQL Server guarda planos de execução compilados</td></tr>
+          <tr><td class="k">Lote (batch)</td><td>Conjunto de comandos enviado de uma vez, ou o corpo de uma procedure</td></tr>
+          <tr><td class="k">Statement</td><td>Um comando individual dentro do lote</td></tr>
+          <tr><td class="k">Logical reads</td><td>Páginas de 8 KB lidas, da memória ou do disco</td></tr>
+          <tr><td class="k">Seek · Scan · Lookup</td><td>Busca pontual · varredura · busca de colunas complementares num índice</td></tr>
+          <tr><td class="k">Heap</td><td>Tabela sem índice clusterizado</td></tr>
+          <tr><td class="k">Índice clusterizado</td><td>Define a ordem física da tabela: é a própria tabela</td></tr>
+          <tr><td class="k">INCLUDE</td><td>Colunas guardadas no índice sem fazer parte da chave</td></tr>
+          <tr><td class="k">Bloqueio</td><td>Sessão esperando um lock que outra sessão segura</td></tr>
+          <tr><td class="k">Wait type</td><td>Motivo pelo qual uma requisição está esperando</td></tr>
+          <tr><td class="k">Recovery model</td><td>SIMPLE · FULL · BULK_LOGGED: define como o log é liberado</td></tr>
+          <tr><td class="k">PAGE_VERIFY CHECKSUM</td><td>Checksum em cada página para detectar corrupção</td></tr>
+          <tr><td class="k">Suspect pages</td><td>Páginas com erro de I/O registradas em <code>msdb</code></td></tr>
+          <tr><td class="k">DBCC CHECKDB</td><td>Verificação completa de consistência do banco</td></tr>
+          <tr><td class="k">Uptime</td><td>Tempo desde o último início do serviço SQL Server</td></tr>
+          <tr><td class="k">Shrink</td><td>Reduzir o tamanho físico de um arquivo</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+
+    <!-- 16 -->
+    <section id="revisao">
+      <div class="sec-head"><span class="src">16/09/2026</span><h2><span class="n">16</span>Revisão das regras de negócio</h2></div>
+      <div class="prose"><p>O que estava errado e o que mudou na revisão completa.</p></div>
+      <div class="tw"><table>
+        <thead><tr><th class="num">#</th><th>Área</th><th>Problema</th><th>Correção</th></tr></thead>
+        <tbody>
+          <tr><td class="num">1</td><td>Queries lentas</td><td><code>dbid</code> é NULL para SQL ad-hoc: <strong>toda query que não era procedure era descartada</strong></td><td>Banco vem de <code>dm_exec_plan_attributes</code></td></tr>
+          <tr><td class="num">2</td><td>Queries lentas</td><td>Mostrava a procedure inteira, repetida várias vezes</td><td>Mostra o comando exato; o lote aparece ao abrir</td></tr>
+          <tr><td class="num">3</td><td>Queries lentas</td><td>Buscava o plano XML sem usar</td><td>Removido</td></tr>
+          <tr><td class="num">4</td><td>Lentas / Ausentes</td><td>Filtro de bancos aplicado <strong>depois</strong> do TOP 30</td><td>Filtro parametrizado dentro do SQL</td></tr>
+          <tr><td class="num">5</td><td>Queries lentas</td><td>Não havia critério de "lenta"; o card contava sempre ~30 e "Pico" era a média da query de maior total</td><td>Lenta = média ≥ 1 s em todo o app</td></tr>
+          <tr><td class="num">6</td><td>Queries lentas</td><td>As consultas do próprio scanner entravam no ranking</td><td>Marcadas e excluídas</td></tr>
+          <tr><td class="num">7</td><td>Vigia</td><td>Vigiava queries rápidas e frequentes (alarme constante)</td><td>Só média ≥ 1 s</td></tr>
+          <tr><td class="num">8</td><td>Índices ausentes</td><td>DDL inválido (colchetes no nome, <code>( , [col])</code>)</td><td>DDL montado em <code>buildIndexDdl</code></td></tr>
+          <tr><td class="num">9</td><td>Índices ausentes</td><td>Tabela sem schema</td><td><code>schema.tabela</code></td></tr>
+          <tr><td class="num">10</td><td>Não usados</td><td><strong>Recomendação invertida</strong>: muita atualização e zero leitura virava "Manter"</td><td>"Remover (alta)"; restart recente vira "Aguardar"</td></tr>
+          <tr><td class="num">11</td><td>Não usados</td><td>Incluía o índice clusterizado</td><td>Só não clusterizados; exclui desabilitados, hipotéticos e UNIQUE CONSTRAINT</td></tr>
+          <tr><td class="num">12</td><td>Não usados</td><td>Tamanho duplicava linhas em índice particionado</td><td>Somado por índice</td></tr>
+          <tr><td class="num">13</td><td>Não usados</td><td>Texto citava botão "Drop" inexistente</td><td>Corrigido</td></tr>
+          <tr><td class="num">14</td><td>Espaço</td><td><strong>Linhas multiplicadas</strong> em tabelas com LOB/(max)</td><td>Linhas agregadas à parte</td></tr>
+          <tr><td class="num">15</td><td>Espaço</td><td>"Log maior que dados" alertava bancos minúsculos e sempre culpava backup de log</td><td>Log ≥ 1 GB; mensagem conforme o recovery model</td></tr>
+          <tr><td class="num">16</td><td>Integridade</td><td>Páginas suspeitas escondidas atrás de "PAGE_VERIFY"</td><td>Ordem por gravidade; todos os problemas listados</td></tr>
+          <tr><td class="num">17</td><td>Integridade</td><td>Não verificava CHECKDB</td><td>Alerta para nunca executado ou mais de 7 dias</td></tr>
+          <tr><td class="num">18</td><td>Integridade</td><td>Todo problema era "crítico"</td><td>Crítico × alerta</td></tr>
+          <tr><td class="num">19</td><td>Integridade</td><td>Sugeria CHECKDB para qualquer problema</td><td>Comando conforme o problema</td></tr>
+          <tr><td class="num">20</td><td>Bloqueios</td><td>Auto-bloqueio contava como bloqueio</td><td>Excluído</td></tr>
+          <tr><td class="num">21</td><td>Ao vivo</td><td>Bloqueador ocioso aparecia sem query</td><td>Mostra o último comando e avisa "ocioso"</td></tr>
+          <tr><td class="num">22</td><td>Ao vivo</td><td>Não identificava o início da cadeia</td><td>Bloqueador-raiz</td></tr>
+          <tr><td class="num">23</td><td>Ao vivo / vigia</td><td>Requisições empilhavam com servidor lento</td><td>Próxima consulta só após a resposta</td></tr>
+          <tr><td class="num">24</td><td>Conexões / ao vivo</td><td>A sessão do scanner aparecia</td><td>Excluída (<code>@@SPID</code>)</td></tr>
+          <tr><td class="num">25</td><td>Cards</td><td>"Conexões ativas" contava sessões ociosas</td><td>"Sessões de usuário" + quantas executando</td></tr>
+          <tr><td class="num">26</td><td>Varredura</td><td>Uma falha <strong>abortava todas</strong> as coletas seguintes</td><td>Cada coleta isolada</td></tr>
+          <tr><td class="num">27</td><td>Varredura</td><td>Erros só apareciam como contagem num toast</td><td>Painel com cada erro</td></tr>
+          <tr><td class="num">28</td><td>Varredura</td><td>Banco OFFLINE gerava erro</td><td>Pulado com aviso</td></tr>
+          <tr><td class="num">29</td><td>Varredura</td><td>Falha total de conexão era gravada vazia no histórico</td><td>Não grava; HTTP 502</td></tr>
+          <tr><td class="num">30</td><td>Cache</td><td><strong>Senha fora da chave</strong>: senha errada recebia o resultado da certa</td><td>Hash da senha na chave; erro não é cacheado</td></tr>
+          <tr><td class="num">31</td><td>Conexão</td><td>Driver ODBC podia travar para sempre e prender a trava</td><td>Limite rígido de 15 s</td></tr>
+          <tr><td class="num">32</td><td>Histórico</td><td>Gráfico misturava servidores e baixava 20 payloads completos</td><td>Filtro por servidor e resumo pré-calculado</td></tr>
+          <tr><td class="num">33</td><td>Histórico</td><td>Comparação com contagens sempre ≈ 30; A/B dependia do clique</td><td>Métricas significativas; A = mais antiga; aviso de servidores diferentes</td></tr>
+          <tr><td class="num">34</td><td>Geral</td><td>Limites duplicados em cada tela</td><td>Centralizados em <code>lib/rules.ts</code></td></tr>
+          <tr><td class="num">35</td><td>README</td><td>Dizia não suportar autenticação Windows</td><td>Corrigido</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+
+    <p class="foot">SQL Server Performance Scanner · documentação gerada a partir do código em 16/09/2026 · versão em texto: docs/DOCUMENTACAO.md</p>
+  </main>
+</div>
+
+<script>
+(function(){
+  var root = document.documentElement;
+  var btn = document.getElementById('themeBtn');
+  var modes = ['sistema','claro','escuro'];
+  var mode = 'sistema';
+  try { mode = localStorage.getItem('doc-theme') || 'sistema'; } catch(e){}
+  function apply(){
+    if (mode === 'claro') root.setAttribute('data-theme','light');
+    else if (mode === 'escuro') root.setAttribute('data-theme','dark');
+    else root.removeAttribute('data-theme');
+    btn.textContent = 'tema: ' + mode;
+  }
+  btn.addEventListener('click', function(){
+    mode = modes[(modes.indexOf(mode) + 1) % modes.length];
+    try { localStorage.setItem('doc-theme', mode); } catch(e){}
+    apply();
+  });
+  apply();
+
+  if (window.matchMedia('(max-width:960px)').matches) document.getElementById('tocbox').open = false;
+
+  var links = Array.prototype.slice.call(document.querySelectorAll('#toc a'));
+  var byId = {};
+  links.forEach(function(a){ byId[a.getAttribute('href').slice(1)] = a; });
+  var sections = Array.prototype.slice.call(document.querySelectorAll('main section[id]'));
+  if ('IntersectionObserver' in window){
+    var io = new IntersectionObserver(function(entries){
+      entries.forEach(function(en){
+        if (en.isIntersecting && byId[en.target.id]){
+          links.forEach(function(l){ l.classList.remove('on'); });
+          byId[en.target.id].classList.add('on');
+        }
+      });
+    }, {rootMargin:'-15% 0px -75% 0px'});
+    sections.forEach(function(s){ io.observe(s); });
+  }
+
+  var q = document.getElementById('q');
+  q.addEventListener('input', function(){
+    var term = q.value.trim().toLowerCase();
+    sections.forEach(function(s){
+      var hit = !term || s.textContent.toLowerCase().indexOf(term) > -1;
+      s.classList.toggle('hidden-by-search', !hit);
+      if (byId[s.id]) byId[s.id].classList.toggle('hidden-by-search', !hit);
+      if (hit && term) s.querySelectorAll('.faq details').forEach(function(d){
+        if (d.textContent.toLowerCase().indexOf(term) > -1) d.open = true;
+      });
+    });
+    var hero = document.querySelector('.hero');
+    hero.classList.toggle('hidden-by-search', !!term);
+  });
+})();
+</script>

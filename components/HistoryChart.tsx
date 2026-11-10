@@ -13,6 +13,7 @@ import {
 import { Line } from "react-chartjs-2";
 import type { Theme } from "@/hooks/useTheme";
 import type { ScanSummary } from "@/lib/types";
+import { RULES } from "@/lib/rules";
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Legend);
 
@@ -20,11 +21,12 @@ export interface ChartPoint {
   scan: ScanSummary;
   slowCount: number;
   missingCount: number;
+  blockedCount: number;
 }
 
-const TOKENS = ["--color-fg", "--color-muted", "--color-border", "--color-warn", "--color-accent"] as const;
+const TOKENS = ["--color-fg", "--color-muted", "--color-border", "--color-warn", "--color-accent", "--color-critical"] as const;
 
-type Palette = { fg: string; muted: string; border: string; warn: string; accent: string };
+type Palette = { fg: string; muted: string; border: string; warn: string; accent: string; critical: string };
 
 /**
  * O Chart.js pinta em canvas e não enxerga CSS, então as cores precisam vir como string.
@@ -34,11 +36,11 @@ type Palette = { fg: string; muted: string; border: string; warn: string; accent
  */
 function readPalette(): Palette {
   if (typeof document === "undefined") {
-    return { fg: "#ecebe8", muted: "#918d86", border: "#35353d", warn: "#d1953c", accent: "#c65f3f" };
+    return { fg: "#ecebe8", muted: "#918d86", border: "#35353d", warn: "#d1953c", accent: "#c65f3f", critical: "#e1543f" };
   }
   const style = getComputedStyle(document.documentElement);
-  const [fg, muted, border, warn, accent] = TOKENS.map((t) => style.getPropertyValue(t).trim());
-  return { fg, muted, border, warn, accent };
+  const [fg, muted, border, warn, accent, critical] = TOKENS.map((t) => style.getPropertyValue(t).trim());
+  return { fg, muted, border, warn, accent, critical };
 }
 
 export default function HistoryChart({ points, theme }: { points: ChartPoint[]; theme: Theme }) {
@@ -63,17 +65,24 @@ export default function HistoryChart({ points, theme }: { points: ChartPoint[]; 
           labels,
           datasets: [
             {
-              label: "Queries lentas",
+              label: `Queries lentas (≥ ${RULES.slow.warnMs / 1000}s)`,
               data: points.map((p) => p.slowCount),
               borderColor: c.warn,
               backgroundColor: c.warn,
               tension: 0.25,
             },
             {
-              label: "Índices ausentes",
+              label: "Índices ausentes (alta prioridade)",
               data: points.map((p) => p.missingCount),
               borderColor: c.accent,
               backgroundColor: c.accent,
+              tension: 0.25,
+            },
+            {
+              label: "Sessões bloqueadas",
+              data: points.map((p) => p.blockedCount),
+              borderColor: c.critical,
+              backgroundColor: c.critical,
               tension: 0.25,
             },
           ],
@@ -86,7 +95,7 @@ export default function HistoryChart({ points, theme }: { points: ChartPoint[]; 
           },
           scales: {
             x: { ticks: { color: c.muted }, grid: { color: c.border } },
-            y: { ticks: { color: c.muted }, grid: { color: c.border }, beginAtZero: true },
+            y: { ticks: { color: c.muted, precision: 0 }, grid: { color: c.border }, beginAtZero: true },
           },
         }}
       />

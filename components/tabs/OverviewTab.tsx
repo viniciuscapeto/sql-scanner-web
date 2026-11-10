@@ -1,13 +1,14 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ArrowRight, CheckCircle2, AlertTriangle } from "lucide-react";
+import { ArrowRight, CheckCircle2, AlertTriangle, XCircle, Info } from "lucide-react";
 import OverviewGrid from "@/components/OverviewGrid";
 import DataTable, { type Column } from "@/components/DataTable";
-import Badge from "@/components/Badge";
+import Badge, { severityColor } from "@/components/Badge";
 import CodeSnip from "@/components/CodeSnip";
 import type { ScanResult, SlowQuery, MissingIndex, TabKey } from "@/lib/types";
 import { fmtDec } from "@/lib/format";
+import { fmtServerDate, integritySeverity, isBlocked, slowSeverity } from "@/lib/rules";
 
 function Section({
   title,
@@ -45,8 +46,12 @@ export default function OverviewTab({
   onNavigate: (key: TabKey) => void;
   onShowQuery: (title: ReactNode, text: string) => void;
 }) {
-  const blocked = result.connections.filter((c) => c.blocking_session_id > 0);
+  const blocked = result.connections.filter(isBlocked);
   const integrityIssues = result.integrity.filter((r) => r.status !== "OK");
+  const slowest = [...result.slow_queries].sort((a, b) => b.avg_elapsed_ms - a.avg_elapsed_ms).slice(0, 5);
+  const info = result.server_info;
+  const errors = result.errors ?? [];
+  const notices = result.notices ?? [];
 
   const slowColumns: Column<SlowQuery>[] = [
     {
@@ -63,11 +68,10 @@ export default function OverviewTab({
     },
     {
       key: "avg_elapsed_ms",
-      header: "Elapsed (ms)",
+      header: "Média (ms)",
       align: "right",
-      mono: true,
       sortValue: (r) => r.avg_elapsed_ms,
-      render: (r) => fmtDec(r.avg_elapsed_ms),
+      render: (r) => <Badge color={severityColor(slowSeverity(r.avg_elapsed_ms))}>{fmtDec(r.avg_elapsed_ms)}</Badge>,
     },
   ];
 
@@ -91,14 +95,54 @@ export default function OverviewTab({
 
   return (
     <div className="flex flex-col gap-8">
+      <div className="flex flex-col gap-2">
+        <p className="font-mono text-[11px] text-muted">
+          {result.server ? `${result.server} · ` : ""}
+          varredura de {result.scanned_at}
+          {result.from_cache ? " (reaproveitada do cache)" : ""}
+          {info && (
+            <>
+              {" "}· {info.edition} {info.product_version} · ligado desde {fmtServerDate(info.start_time)}
+              {info.uptime_days !== null && ` (${fmtDec(info.uptime_days, 1)} dias)`}
+            </>
+          )}
+        </p>
+        {errors.length > 0 && (
+          <div className="rounded-[var(--radius-card)] border border-critical/30 bg-critical/[.07] p-3 text-[12px] text-critical">
+            <strong className="mb-1 flex items-center gap-1.5">
+              <XCircle size={14} /> {errors.length} parte(s) da varredura falharam — os números abaixo podem estar
+              incompletos
+            </strong>
+            <ul className="list-disc pl-5 font-mono text-[11px]">
+              {errors.map((e, i) => (
+                <li key={i}>{e}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {notices.length > 0 && (
+          <div className="rounded-[var(--radius-card)] border border-warn/30 bg-warn/[.07] p-3 text-[12px] text-warn">
+            <strong className="mb-1 flex items-center gap-1.5">
+              <Info size={14} /> Avisos
+            </strong>
+            <ul className="list-disc pl-5 text-[11px]">
+              {notices.map((n, i) => (
+                <li key={i}>{n}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+
       <OverviewGrid result={result} onNavigate={onNavigate} />
 
-      <Section title="Queries mais lentas" onSeeAll={() => onNavigate("slow")}>
+      <Section title="Maiores médias por execução" onSeeAll={() => onNavigate("slow")}>
         <DataTable
           columns={slowColumns}
-          rows={result.slow_queries.slice(0, 5)}
+          rows={slowest}
           rowKey={(r, i) => `${r.database_name}-${i}`}
-          emptyMessage="Nenhuma query lenta identificada."
+          defaultSortKey="avg_elapsed_ms"
+          emptyMessage="Nenhuma query no cache de planos."
         />
       </Section>
 
@@ -137,7 +181,14 @@ export default function OverviewTab({
           ) : (
             <div className="flex flex-col gap-2">
               {integrityIssues.slice(0, 5).map((r) => (
-                <div key={r.database_name} className="flex items-center gap-1.5 rounded-[var(--radius-card)] border border-critical/25 bg-critical/[.07] p-3 text-[13px] text-critical">
+                <div
+                  key={r.database_name}
+                  className={`flex items-center gap-1.5 rounded-[var(--radius-card)] border p-3 text-[13px] ${
+                    integritySeverity(r) === "critical"
+                      ? "border-critical/25 bg-critical/[.07] text-critical"
+                      : "border-warn/25 bg-warn/[.07] text-warn"
+                  }`}
+                >
                   <AlertTriangle size={14} /> <strong>{r.database_name}</strong> — {r.status}
                 </div>
               ))}

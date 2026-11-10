@@ -67,6 +67,21 @@ function bindRequest(pool: sql.ConnectionPool, driver: DriverModule): sql.Connec
   return pool;
 }
 
+const CONNECT_HARD_TIMEOUT_MS = 15_000;
+
+// O driver ODBC ignora connectionTimeout em alguns cenários (ex.: instância sem TCP
+// habilitado) e o connect() nunca resolve — o que deixaria a trava de varredura presa.
+function connectWithTimeout(pool: sql.ConnectionPool): Promise<sql.ConnectionPool> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      pool.close().catch(() => {});
+      reject(new Error(`Tempo esgotado ao conectar (${CONNECT_HARD_TIMEOUT_MS / 1000}s). Verifique servidor, porta e se o TCP/IP está habilitado na instância.`));
+    }, CONNECT_HARD_TIMEOUT_MS);
+  });
+  return Promise.race([pool.connect(), timeout]).finally(() => clearTimeout(timer));
+}
+
 export function getConnection(params: ConnParams): Promise<sql.ConnectionPool> {
   const { server, user, password, database = "master", authMode = "sql" } = params;
   const { host, port, instanceName } = parseServer(server);
@@ -94,9 +109,7 @@ export function getConnection(params: ConnParams): Promise<sql.ConnectionPool> {
       connectionTimeout: 10000,
       requestTimeout: 120000,
     };
-    return new sqlWin.ConnectionPool(config)
-      .connect()
-      .then((pool: sql.ConnectionPool) => bindRequest(pool, sqlWin as unknown as DriverModule));
+    return connectWithTimeout(new sqlWin.ConnectionPool(config)).then((pool: sql.ConnectionPool) => bindRequest(pool, sqlWin as unknown as DriverModule));
   }
 
   const config: sql.config = {
@@ -117,7 +130,7 @@ export function getConnection(params: ConnParams): Promise<sql.ConnectionPool> {
   };
   // Pool dedicado (não o singleton global) — o scan abre várias conexões em
   // paralelo/sequência (uma por banco) e cada uma é fechada logo em seguida.
-  return new sql.ConnectionPool(config)
-    .connect()
-    .then((pool) => bindRequest(pool, sql as unknown as DriverModule));
+  return connectWithTimeout(new sql.ConnectionPool(config)).then((pool) =>
+    bindRequest(pool, sql as unknown as DriverModule)
+  );
 }

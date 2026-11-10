@@ -20,7 +20,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   const { id } = await params;
   const d = await req.json();
   try {
-    updateLabel(Number(id), d.label);
+    updateLabel(Number(id), String(d.label ?? "").trim().slice(0, 200));
     return NextResponse.json({ ok: true });
   } catch (e) {
     return NextResponse.json({ ok: false, error: (e as Error).message });

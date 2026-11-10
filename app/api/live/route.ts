@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getConnection } from "@/lib/db/connection";
 import { LIVE_MONITOR_SQL } from "@/lib/db/queries";
 import { safeFloat } from "@/lib/format";
+import { headBlockers, isBlocked } from "@/lib/rules";
+import type { LiveSession } from "@/lib/types";
 
 export async function POST(req: NextRequest) {
   const d = await req.json();
@@ -12,7 +14,7 @@ export async function POST(req: NextRequest) {
       user: d.user,
       password: d.password,
     });
-    let sessions: Record<string, unknown>[] = [];
+    let sessions: LiveSession[] = [];
     try {
       const r = await pool.request().query(LIVE_MONITOR_SQL);
       sessions = r.recordset.map((row) => ({
@@ -29,6 +31,7 @@ export async function POST(req: NextRequest) {
         blocking_session_id: row.blocking_session_id ?? 0,
         current_query: (row.current_query ?? "").toString().trim(),
         blocker_query: (row.blocker_query ?? "").toString().trim(),
+        blocker_idle: row.blocker_idle === 1,
         blocker_login: row.blocker_login ?? "",
         blocker_host: row.blocker_host ?? "",
         blocker_database: row.blocker_database ?? "",
@@ -36,8 +39,12 @@ export async function POST(req: NextRequest) {
     } finally {
       await pool.close();
     }
-    const blockedCount = sessions.filter((s) => Number(s.blocking_session_id) > 0).length;
-    return NextResponse.json({ ok: true, sessions, blocked_count: blockedCount });
+    return NextResponse.json({
+      ok: true,
+      sessions,
+      blocked_count: sessions.filter(isBlocked).length,
+      head_blockers: headBlockers(sessions),
+    });
   } catch (e) {
     return NextResponse.json({ ok: false, error: (e as Error).message });
   }

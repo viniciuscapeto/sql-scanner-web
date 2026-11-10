@@ -6,7 +6,10 @@ export interface SlowQuery {
   execution_count: number;
   total_elapsed_ms: number;
   last_execution_time: string | null;
+  /** Só o comando (statement) que gerou o custo. Em varreduras antigas é o lote inteiro. */
   query_text: string;
+  /** Lote/procedure completo — usado para detectar a query rodando agora. */
+  batch_text?: string;
 }
 
 export interface MissingIndex {
@@ -20,6 +23,7 @@ export interface MissingIndex {
   inequality_columns: string;
   included_columns: string;
   suggested_ddl: string;
+  last_user_seek?: string | null;
 }
 
 export interface UnusedIndex {
@@ -70,7 +74,23 @@ export interface IntegrityRow {
   recovery_model: string;
   suspect_pages: number;
   page_verify: string;
+  /** Primeiro problema da lista (o mais grave) ou "OK". */
   status: string;
+  issues?: string[];
+  severity?: "critical" | "warn" | "ok";
+  /** Relógio do servidor, serializado como se fosse UTC — exibir com timeZone "UTC". */
+  last_checkdb?: string | null;
+  checkdb_never?: boolean;
+  checkdb_age_days?: number | null;
+}
+
+export interface ServerInfo {
+  /** Relógio do servidor, serializado como se fosse UTC — exibir com timeZone "UTC". */
+  start_time: string | null;
+  uptime_days: number | null;
+  version: string;
+  edition: string;
+  product_version: string;
 }
 
 export interface LiveSession {
@@ -87,6 +107,8 @@ export interface LiveSession {
   blocking_session_id: number;
   current_query: string;
   blocker_query: string;
+  /** Sessão bloqueadora não tem request ativo (ex.: transação aberta e ociosa). */
+  blocker_idle?: boolean;
   blocker_login: string;
   blocker_host: string;
   blocker_database: string;
@@ -102,6 +124,10 @@ export interface ScanResult {
   integrity: IntegrityRow[];
   scanned_at: string;
   errors: string[];
+  /** Avisos que não são falha (ex.: banco OFFLINE pulado). Ausente em varreduras antigas. */
+  notices?: string[];
+  server_info?: ServerInfo | null;
+  server?: string;
   from_cache: boolean;
   in_progress?: boolean;
 }
@@ -111,6 +137,7 @@ export interface ScanSummary {
   scanned_at: string;
   label: string;
   server: string;
+  summary: import("./rules").ScanSummaryMetrics | null;
 }
 
 export type AuthMode = "sql" | "windows";

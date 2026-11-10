@@ -44,8 +44,16 @@ do container.
 
 ## Autenticação SQL Server
 
-Apenas autenticação SQL (usuário/senha) — sem suporte a Windows Auth
-(Trusted Connection) nesta versão.
+- **SQL Server** (usuário/senha), via driver `tedious`.
+- **Windows** (autenticação integrada), via `msnodesqlv8` + ODBC Driver 17 for
+  SQL Server. Usa a conta Windows do processo que roda o app, e só funciona
+  com o app rodando no Windows (não no container Docker).
+
+## Documentação
+
+Funcionamento de cada tela, regras de negócio, fórmulas, FAQ e solução de
+problemas: [docs/DOCUMENTACAO.md](docs/DOCUMENTACAO.md). Os limites das
+regras ficam centralizados em `lib/rules.ts`.
 
 ## Sem tela de login
 
@@ -63,6 +71,7 @@ app/                 rotas (páginas + API route handlers)
 components/          componentes React (sidebar, tabs, tabela, modal, etc.)
 hooks/                polling do monitor ao vivo, watch de queries lentas, toasts
 lib/db/               conexão SQL Server, queries DMV, orquestração do scan, histórico SQLite
+lib/rules.ts          regras de negócio (limites, classificações, resumo)
 lib/format.ts         helpers de formatação compartilhados
 lib/types.ts          tipos compartilhados entre API e UI
 ```
