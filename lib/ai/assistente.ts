@@ -131,13 +131,13 @@ const FERRAMENTAS: FerramentaLlm[] = [
     function: {
       name: "resultado_da_varredura",
       description:
-        "Lê a última varredura de performance feita na tela (queries lentas, índices, espaço, conexões, integridade). Use para perguntas de performance.",
+        "Lê a última varredura de performance feita na tela (queries lentas, índices, espaço, conexões, integridade, último backup Full/Diferencial/Log de cada banco). Use para perguntas de performance e de backup.",
       parameters: {
         type: "object",
         properties: {
           secao: {
             type: "string",
-            enum: ["resumo", "slow_queries", "missing_indexes", "unused_indexes", "db_sizes", "table_space", "connections", "integrity"],
+            enum: ["resumo", "slow_queries", "missing_indexes", "unused_indexes", "db_sizes", "table_space", "connections", "integrity", "backups"],
           },
         },
         required: ["secao"],

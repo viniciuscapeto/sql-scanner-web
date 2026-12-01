@@ -489,6 +489,26 @@ Mesmo assim, **conecte com um login só-leitura** (`db_datareader`): o validador
 
 **Limites gratuitos (aproximados).** A Trial key do Cohere dá cerca de 1.000 chamadas por mês, o que rende de 250 a 500 perguntas. Ao estourar, aparece "Limite de uso … atingido".
 
+### 6.11 Backups
+
+**De onde vem:** `msdb.dbo.backupset` + `backupmediafamily` + `backupmediaset` do próprio servidor (consulta `BACKUPS_SQL`). O SQL Server registra ali **todo** backup, inclusive os do Veritas Backup Exec, que aparecem como dispositivo virtual (VDI, `device_type = 7`). Por isso não é preciso acessar o banco do Backup Exec (BEDB). Precisa de leitura no `msdb`. Sem ela, só esta coleta falha ("Backups: …" nos erros).
+
+**O que mostra:** por banco, o último **Full**, **Diferencial** e **Log** (data, idade, tamanho, duração, destino e ferramenta no tooltip), com selo `copy-only` quando for o caso. Diferente das outras coletas, inclui `master`, `model` e `msdb` (marcados "sistema"), porque o backup deles importa. Ficam de fora só o `tempdb` e os snapshots.
+
+**Diagnóstico (em ordem de gravidade):**
+
+| # | Condição | Mensagem | Gravidade |
+|---|---|---|---|
+| 1 | Estado ≠ ONLINE | Banco X — sem como fazer backup | alerta (para aqui) |
+| 2 | Nunca teve Full | Nunca teve backup Full | crítico |
+| 3 | Último Full há **mais de 8 dias** | Último Full há N dias | crítico |
+| 3b | Último Full há **mais de 7 dias** (170 h, com folga de 2 h; o Full é semanal) | Último Full há N dias (semanal atrasado) | alerta |
+| 4 | Nenhum backup (Full, Diferencial ou Log) nas últimas **26 h**. A rotina é Full na sexta + incremental diário do Backup Exec, que no msdb aparece como Log (recovery FULL) | Sem backup diário há N h | alerta |
+| 5 | Recovery FULL/BULK_LOGGED sem nenhum backup de log | Recovery FULL sem backup de log | alerta |
+| 6 | Recovery FULL/BULK_LOGGED, último log há **mais de 26 h** | Último backup de log há N h | alerta |
+
+As idades usam o relógio do servidor (`GETDATE()`). Para bancos com problema, a aba mostra uma consulta das últimas 30 entradas do histórico de backup para rodar no SSMS.
+
 ---
 
 ## 7. Regras de negócio: tabela de referência
@@ -512,10 +532,13 @@ Todas em `lib/rules.ts` (`RULES`).
 | Banco grande | ≥ 10.240 MB (10 GB) | sugestão de espaço |
 | Log pesado | log > dados **e** log ≥ 1.024 MB | sugestão de espaço |
 | CHECKDB atrasado | > 7 dias | integridade |
+| Backup diário (Full, Diferencial ou Log) | > 26 h = alerta | backups |
+| Full atrasado (semanal) | > 7 dias + 2 h = alerta; > 8 dias = crítico | backups |
+| Backup de log (recovery FULL/BULK_LOGGED) | > 26 h ou nunca = alerta | backups |
 | Monitor ao vivo | a cada 4 s | live |
 | Vigia de query lenta | a cada 6 s | slow watch |
 | Bloqueio | `blocking_session_id > 0` e diferente da própria sessão | cards, conexões, live, histórico |
-| Bancos de sistema | `database_id` 1–4 e 32767 (resource) sempre excluídos | todas as coletas |
+| Bancos de sistema | `database_id` 1–4 e 32767 (resource) excluídos | todas as coletas, menos backups (que inclui master, model e msdb) |
 | Limite de conexão | 15 s (rígido) | connection |
 | Limite por consulta | 120 s | connection |
 | Histórico listado | 100 mais recentes | history |
@@ -625,7 +648,7 @@ SQLite em `data/historico.db` (ou `HISTORY_DB_PATH`), tabela `scans`:
 
 ### Indicadores do resumo
 
-`slow_over_threshold`, `slow_listed`, `slow_peak_avg_ms`, `missing_high`, `missing_listed`, `unused_listed`, `unused_mb`, `blocked_sessions`, `sessions`, `running_sessions`, `integrity_alerts`, `total_size_mb`, `dbs_scanned`, `errors`.
+`slow_over_threshold`, `slow_listed`, `slow_peak_avg_ms`, `missing_high`, `missing_listed`, `unused_listed`, `unused_mb`, `blocked_sessions`, `sessions`, `running_sessions`, `integrity_alerts`, `backup_alerts` (ausente em varreduras antigas), `total_size_mb`, `dbs_scanned`, `errors`.
 
 ### Funções da tela
 
@@ -662,7 +685,7 @@ Todas as rotas recebem e devolvem JSON.
 
 `force: true` ignora o cache (não ignora a trava).
 
-**Estrutura do `ScanResult`:** `slow_queries[]`, `missing_indexes[]`, `unused_indexes[]`, `table_space{banco: []}`, `db_sizes[]`, `connections[]`, `integrity[]`, `server_info`, `server`, `scanned_at`, `errors[]`, `notices[]`, `from_cache`. Os tipos completos estão em `lib/types.ts`.
+**Estrutura do `ScanResult`:** `slow_queries[]`, `missing_indexes[]`, `unused_indexes[]`, `table_space{banco: []}`, `db_sizes[]`, `connections[]`, `integrity[]`, `backups[]`, `server_info`, `server`, `scanned_at`, `errors[]`, `notices[]`, `from_cache`. Os tipos completos estão em `lib/types.ts`.
 
 ---
 

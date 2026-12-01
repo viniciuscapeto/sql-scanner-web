@@ -147,6 +147,45 @@ WHERE d.database_id > 4
 ORDER BY suspect_pages DESC, d.name;
 `;
 
+/** Último backup de um tipo (D = Full, I = Diferencial, L = Log), com colunas prefixadas. */
+function lastBackupApply(type: "D" | "I" | "L", p: string): string {
+  return `
+OUTER APPLY (
+    SELECT TOP (1)
+        b.backup_finish_date                                         AS ${p}_finished_at,
+        DATEDIFF(minute, b.backup_finish_date, GETDATE()) / 60.0     AS ${p}_age_hours,
+        b.backup_size / 1048576.0                                    AS ${p}_size_mb,
+        DATEDIFF(second, b.backup_start_date, b.backup_finish_date)  AS ${p}_duration_sec,
+        CAST(b.is_copy_only AS int)                                  AS ${p}_copy_only,
+        mf.device_type                                               AS ${p}_device_type,
+        mf.physical_device_name                                      AS ${p}_device,
+        ms.software_name                                             AS ${p}_software
+    FROM msdb.dbo.backupset b
+    LEFT JOIN msdb.dbo.backupmediafamily mf
+           ON mf.media_set_id = b.media_set_id AND mf.family_sequence_number = 1
+    LEFT JOIN msdb.dbo.backupmediaset ms ON ms.media_set_id = b.media_set_id
+    WHERE b.database_name = d.name AND b.type = '${type}'
+    ORDER BY b.backup_finish_date DESC
+) ${p}`;
+}
+
+/** Último Full/Diferencial/Log de cada banco (menos tempdb e snapshots). Inclui backups do Backup Exec (VDI). */
+export const BACKUPS_SQL = `
+SELECT
+    d.name                                              AS database_name,
+    d.state_desc,
+    d.recovery_model_desc,
+    CASE WHEN d.database_id <= 4 THEN 1 ELSE 0 END      AS is_system,
+    f.*, i.*, l.*
+FROM sys.databases d
+${lastBackupApply("D", "f")}
+${lastBackupApply("I", "i")}
+${lastBackupApply("L", "l")}
+WHERE d.database_id <> 2
+  AND d.source_database_id IS NULL
+ORDER BY d.name;
+`;
+
 export const CONNECTIONS_SQL = `
 SELECT
     s.session_id,

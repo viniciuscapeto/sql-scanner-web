@@ -58,6 +58,8 @@ export default function OverviewGrid({ result, onNavigate }: { result: ScanResul
   const blocked = result.connections.filter(isBlocked);
   const integrityIssues = result.integrity.filter((r) => r.status !== "OK");
   const integrityCritical = integrityIssues.some((r) => integritySeverity(r) === "critical");
+  const backupIssues = (result.backups ?? []).filter((r) => r.status !== "OK");
+  const backupCritical = backupIssues.some((r) => r.severity === "critical");
   const best = topMissing(result.missing_indexes);
   const worstSlow = result.slow_queries.reduce<(typeof result.slow_queries)[number] | undefined>(
     (w, q) => (!w || q.avg_elapsed_ms > w.avg_elapsed_ms ? q : w),
@@ -90,6 +92,22 @@ export default function OverviewGrid({ result, onNavigate }: { result: ScanResul
       urgency: integrityCritical ? 4 : integrityIssues.length > 0 ? 2 : 0,
       goTo: "integrity",
     },
+    // Varreduras antigas não têm backups: o card some em vez de mostrar um "OK" falso.
+    ...(result.backups
+      ? [
+          {
+            key: "backups",
+            label: "Backups",
+            value: backupIssues.length > 0 ? `${backupIssues.length} alerta(s)` : "OK",
+            foot: backupIssues[0]
+              ? `${backupIssues[0].database_name}: ${backupIssues[0].status}`
+              : "Todos os bancos com backup em dia",
+            tone: (backupCritical ? "critical" : backupIssues.length > 0 ? "warn" : "ok") as Tone,
+            urgency: backupCritical ? 4 : backupIssues.length > 0 ? 2 : 0,
+            goTo: "backups" as TabKey,
+          },
+        ]
+      : []),
     {
       key: "missing",
       label: "Índices ausentes",

@@ -23,6 +23,7 @@ const SHORT_LABEL: Record<TabKey, string> = {
   conns: "Conexões",
   live: "Ao vivo",
   integrity: "Integridade",
+  backups: "Backups",
   history: "Histórico",
   chat: "Pergunte",
 };

@@ -84,6 +84,35 @@ export interface IntegrityRow {
   checkdb_age_days?: number | null;
 }
 
+/** Último backup de cada tipo, lido do histórico do próprio servidor (msdb.dbo.backupset). */
+export interface BackupInfo {
+  /** Relógio do servidor, serializado como se fosse UTC — exibir com timeZone "UTC". */
+  finished_at: string;
+  /** Horas desde o fim do backup, pelo relógio do servidor. */
+  age_hours: number;
+  size_mb: number;
+  duration_sec: number;
+  copy_only: boolean;
+  /** Ex.: "Backup Exec / VDI", "Disco", "Fita", "URL". */
+  tool: string;
+  /** Arquivo/dispositivo de destino (em VDI costuma ser um GUID). */
+  device: string;
+}
+
+export interface BackupRow {
+  database_name: string;
+  state_desc: string;
+  recovery_model: string;
+  is_system: boolean;
+  full: BackupInfo | null;
+  diff: BackupInfo | null;
+  log: BackupInfo | null;
+  issues: string[];
+  severity: "critical" | "warn" | "ok";
+  /** Primeiro problema da lista (o mais grave) ou "OK". */
+  status: string;
+}
+
 export interface ServerInfo {
   /** Relógio do servidor, serializado como se fosse UTC — exibir com timeZone "UTC". */
   start_time: string | null;
@@ -122,6 +151,8 @@ export interface ScanResult {
   db_sizes: DbSize[];
   connections: ConnectionRow[];
   integrity: IntegrityRow[];
+  /** Ausente em varreduras gravadas antes da aba Backups. */
+  backups?: BackupRow[];
   scanned_at: string;
   errors: string[];
   /** Avisos que não são falha (ex.: banco OFFLINE pulado). Ausente em varreduras antigas. */
@@ -158,5 +189,6 @@ export type TabKey =
   | "conns"
   | "live"
   | "integrity"
+  | "backups"
   | "history"
   | "chat";

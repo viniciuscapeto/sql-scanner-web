@@ -46,6 +46,16 @@ export const RULES = {
   integrity: {
     checkdbMaxAgeDays: 7,
   },
+  backup: {
+    /** Sem nenhum backup (Full, Diferencial ou Log) há mais que isso = alerta (incremental diário + folga de 2h). */
+    dailyMaxAgeHours: 26,
+    /** Full é semanal: passou de 7 dias (+ folga de 2h para o job terminar) = alerta. */
+    fullWarnAgeHours: 7 * 24 + 2,
+    /** Full mais antigo que isso = crítico, mesmo com diferenciais em dia. */
+    fullMaxAgeDays: 8,
+    /** Recovery FULL/BULK_LOGGED: último backup de log mais antigo que isso = alerta. */
+    logMaxAgeHours: 26,
+  },
   live: {
     pollMs: 4_000,
     slowWatchPollMs: 6_000,
@@ -208,6 +218,75 @@ export function integritySeverity(r: Pick<IntegrityRow, "status" | "severity">):
   return r.status === "OK" ? "ok" : "critical";
 }
 
+// ── Backups ────────────────────────────────────────────────────────────────
+
+/** "5 h" até 48 horas; depois disso, em dias. */
+export function fmtAge(hours: number): string {
+  if (hours < 1) return `${Math.max(0, Math.round(hours * 60))} min`;
+  if (hours < 48) return `${Math.round(hours)} h`;
+  return `${Math.floor(hours / 24)} dias`;
+}
+
+/** Ordem = prioridade: o primeiro item vira o "Diagnóstico" da linha. */
+export function backupIssues(r: {
+  state_desc: string;
+  recovery_model: string;
+  full: { age_hours: number } | null;
+  diff: { age_hours: number } | null;
+  log: { age_hours: number } | null;
+}): IntegrityIssue[] {
+  const b = RULES.backup;
+  const out: IntegrityIssue[] = [];
+  if (r.state_desc && r.state_desc !== "ONLINE") {
+    // Banco fora do ar não faz backup; a aba Integridade já trata o estado.
+    out.push({ severity: "warn", message: `Banco ${r.state_desc} — sem como fazer backup` });
+    return out;
+  }
+  if (!r.full) {
+    out.push({ severity: "critical", message: "Nunca teve backup Full" });
+  } else {
+    if (r.full.age_hours > b.fullMaxAgeDays * 24) {
+      out.push({ severity: "critical", message: `Último Full há ${fmtAge(r.full.age_hours)}` });
+    } else if (r.full.age_hours > b.fullWarnAgeHours) {
+      out.push({ severity: "warn", message: `Último Full há ${fmtAge(r.full.age_hours)} (semanal atrasado)` });
+    }
+    // O incremental diário do Backup Exec vira backup de log (recovery FULL) ou diferencial no
+    // msdb — qualquer um dos três conta como "backup do dia".
+    const newest = Math.min(r.full.age_hours, r.diff?.age_hours ?? Infinity, r.log?.age_hours ?? Infinity);
+    if (newest > b.dailyMaxAgeHours) {
+      out.push({ severity: "warn", message: `Sem backup diário há ${fmtAge(newest)}` });
+    }
+  }
+  if (r.recovery_model === "FULL" || r.recovery_model === "BULK_LOGGED") {
+    if (!r.log) {
+      out.push({ severity: "warn", message: `Recovery ${r.recovery_model} sem backup de log` });
+    } else if (r.log.age_hours > b.logMaxAgeHours) {
+      out.push({ severity: "warn", message: `Último backup de log há ${fmtAge(r.log.age_hours)}` });
+    }
+  }
+  return out.sort((x, y) => (x.severity === y.severity ? 0 : x.severity === "critical" ? -1 : 1));
+}
+
+/** Nome da ferramenta a partir do tipo de dispositivo do msdb (7 = VDI: Backup Exec, Veeam etc.). */
+export function backupTool(deviceType: number | null, software: string | null): string {
+  const sw = (software ?? "").trim();
+  switch (deviceType) {
+    case 7:
+      return sw && !/microsoft sql server/i.test(sw) ? `${sw} (VDI)` : "Ferramenta externa (VDI)";
+    case 2:
+      return "Disco (nativo)";
+    case 5:
+      return "Fita (nativo)";
+    case 9:
+      return "URL / nuvem";
+    case 102:
+    case 105:
+      return "Dispositivo lógico";
+    default:
+      return deviceType == null ? "—" : `Tipo ${deviceType}`;
+  }
+}
+
 // ── Espaço ─────────────────────────────────────────────────────────────────
 
 export function isLogHeavy(d: { data_size_mb: number; log_size_mb: number }): boolean {
@@ -228,6 +307,8 @@ export interface ScanSummaryMetrics {
   sessions: number;
   running_sessions: number;
   integrity_alerts: number;
+  /** Ausente em resumos gravados antes da aba Backups. */
+  backup_alerts?: number;
   total_size_mb: number;
   dbs_scanned: number;
   errors: number;
@@ -246,6 +327,7 @@ export function summarizeScan(r: ScanResult): ScanSummaryMetrics {
     sessions: r.connections.length,
     running_sessions: r.connections.filter((c) => c.status === "running").length,
     integrity_alerts: r.integrity.filter((i) => i.status !== "OK").length,
+    backup_alerts: (r.backups ?? []).filter((b) => b.status !== "OK").length,
     total_size_mb: r.db_sizes.reduce((s, d) => s + d.total_size_mb, 0),
     dbs_scanned: Object.keys(r.table_space ?? {}).length,
     errors: r.errors?.length ?? 0,

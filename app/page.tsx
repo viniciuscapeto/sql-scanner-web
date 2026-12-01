@@ -16,6 +16,7 @@ import {
   AlertTriangle,
   Hourglass,
   Bot,
+  DatabaseBackup,
 } from "lucide-react";
 import Sidebar from "@/components/Sidebar";
 import Spine, { type TabDef } from "@/components/Spine";
@@ -31,6 +32,7 @@ import UnusedIndexesTab from "@/components/tabs/UnusedIndexesTab";
 import TableSpaceTab from "@/components/tabs/TableSpaceTab";
 import ConnectionsTab from "@/components/tabs/ConnectionsTab";
 import IntegrityTab from "@/components/tabs/IntegrityTab";
+import BackupsTab from "@/components/tabs/BackupsTab";
 import LiveMonitorTab from "@/components/tabs/LiveMonitorTab";
 import HistoryTab from "@/components/tabs/HistoryTab";
 import ChatTab from "@/components/tabs/ChatTab";
@@ -175,6 +177,7 @@ export default function Home() {
       count: summary?.integrity_alerts,
       alert: true,
     },
+    { key: "backups", label: "Backups", icon: DatabaseBackup, count: summary?.backup_alerts, alert: true },
     { key: "history", label: "Histórico", icon: ClipboardList },
     { key: "chat", label: "Pergunte ao banco", icon: Bot },
   ];
@@ -271,6 +274,7 @@ export default function Home() {
                   )}
                   {activeTab === "conns" && <ConnectionsTab rows={result.connections} onShowQuery={showQuery} />}
                   {activeTab === "integrity" && <IntegrityTab rows={result.integrity} />}
+                  {activeTab === "backups" && <BackupsTab rows={result.backups} onShowQuery={showQuery} />}
                 </>
               )}
             </div>

@@ -11,11 +11,12 @@ import {
   UNUSED_INDEXES_SQL,
   SERVER_INFO_SQL,
   DATABASE_STATES_SQL,
+  BACKUPS_SQL,
 } from "./queries";
 import { saveScan } from "./history";
 import { safeFloat, safeInt } from "../format";
-import { RULES, buildIndexDdl, integrityIssues } from "../rules";
-import type { ScanResult } from "../types";
+import { RULES, backupIssues, backupTool, buildIndexDdl, integrityIssues } from "../rules";
+import type { BackupInfo, ScanResult } from "../types";
 
 export interface ScanParams {
   server: string;
@@ -37,6 +38,24 @@ function formatScannedAt(d: Date): string {
 }
 
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
+
+/** Monta o BackupInfo das colunas com prefixo (f_, i_, l_) do BACKUPS_SQL; null se nunca houve. */
+function backupFrom(row: Record<string, unknown>, p: string): BackupInfo | null {
+  const finished = iso(row[`${p}_finished_at`]);
+  if (!finished) return null;
+  return {
+    finished_at: finished,
+    age_hours: safeFloat(row[`${p}_age_hours`]),
+    size_mb: safeFloat(row[`${p}_size_mb`]),
+    duration_sec: safeInt(row[`${p}_duration_sec`]),
+    copy_only: row[`${p}_copy_only`] === 1,
+    tool: backupTool(
+      row[`${p}_device_type`] == null ? null : Number(row[`${p}_device_type`]),
+      (row[`${p}_software`] as string | null) ?? null
+    ),
+    device: String(row[`${p}_device`] ?? ""),
+  };
+}
 
 // Processo Node único (self-hosted, não serverless): o lock impede duas varreduras em
 // paralelo nesta instância do app e o cache reaproveita o resultado recente.
@@ -92,6 +111,7 @@ export async function runScan(params: ScanParams): Promise<ScanResult> {
       db_sizes: [],
       connections: [],
       integrity: [],
+      backups: [],
       scanned_at: formatScannedAt(new Date()),
       errors: [],
       notices: [],
@@ -231,6 +251,29 @@ export async function runScan(params: ScanParams): Promise<ScanResult> {
             recovery_model: row.recovery_model_desc ?? "",
             ...base,
             last_checkdb: base.checkdb_never ? null : iso(row.last_checkdb),
+            issues: issues.map((i) => i.message),
+            severity: issues[0]?.severity ?? "ok",
+            status: issues[0]?.message ?? "OK",
+          });
+        }
+      });
+
+      await step("Backups", async () => {
+        const r = await pool.request().query(BACKUPS_SQL);
+        for (const row of r.recordset) {
+          if (!filterDb(row.database_name)) continue;
+          const base = {
+            database_name: row.database_name as string,
+            state_desc: row.state_desc ?? "",
+            recovery_model: row.recovery_model_desc ?? "",
+            is_system: row.is_system === 1,
+            full: backupFrom(row, "f"),
+            diff: backupFrom(row, "i"),
+            log: backupFrom(row, "l"),
+          };
+          const issues = backupIssues(base);
+          result.backups!.push({
+            ...base,
             issues: issues.map((i) => i.message),
             severity: issues[0]?.severity ?? "ok",
             status: issues[0]?.message ?? "OK",
