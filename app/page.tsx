@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   LayoutGrid,
   Turtle,
@@ -43,6 +43,15 @@ import { useTheme } from "@/hooks/useTheme";
 import type { ConnFormValues, ScanResult, TabKey } from "@/lib/types";
 import { summarizeScan, uptimeDays } from "@/lib/rules";
 
+/** Última varredura salva no histórico — reaberta ao carregar a página para não precisar varrer de novo. */
+async function requestLatestScan(): Promise<ScanResult | null> {
+  const list = await fetch("/api/history").then((r) => r.json());
+  const id = list?.ok ? list.scans?.[0]?.id : undefined;
+  if (id == null) return null;
+  const scan = await fetch(`/api/history/${id}`).then((r) => r.json());
+  return scan?.ok ? (scan.data as ScanResult) : null;
+}
+
 const DEFAULT_CONN: ConnFormValues = {
   // Instância usada no dia a dia — vem preenchida pra não digitar a cada abertura.
   server: "172.16.5.150\\prdb01",
@@ -65,6 +74,22 @@ export default function Home() {
   const { sidebarOpen, toggleSidebar } = useSidebar();
   const slowMatches = useSlowQueryWatch(conn, result?.slow_queries ?? [], !!result);
   const { theme, toggleTheme } = useTheme();
+
+  useEffect(() => {
+    let alive = true;
+    requestLatestScan()
+      .then((last) => {
+        if (!alive || !last) return;
+        // Se o usuário já varreu antes da resposta chegar, mantém o resultado novo.
+        setResult((cur) => cur ?? last);
+      })
+      .catch(() => {
+        // histórico indisponível: segue com a tela vazia, como antes
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   function patchConn(patch: Partial<ConnFormValues>) {
     setConn((c) => ({ ...c, ...patch }));
