@@ -179,7 +179,9 @@ export default function DataTable<T>({
                     </span>
                   )}
                   <span
-                    onMouseDown={(e) => startResize(e, c.key, w ?? 140)}
+                    // Parte da largura real da coluna (não de um valor fixo): coluna sem `width`
+                    // definida não "pula" no primeiro arrasto.
+                    onMouseDown={(e) => startResize(e, c.key, w ?? (e.currentTarget.parentElement?.offsetWidth || 140))}
                     onClick={(e) => e.stopPropagation()}
                     onDoubleClick={(e) => e.stopPropagation()}
                     title="Arraste pra ajustar a largura da coluna"

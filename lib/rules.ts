@@ -272,7 +272,9 @@ export function backupTool(deviceType: number | null, software: string | null): 
   const sw = (software ?? "").trim();
   switch (deviceType) {
     case 7:
-      return sw && !/microsoft sql server/i.test(sw) ? `${sw} (VDI)` : "Ferramenta externa (VDI)";
+      // Na CSN os backups via VDI são do Backup Exec; ele costuma se registrar no msdb como
+      // "Microsoft SQL Server" ou sem nome. Só mostra outro nome se o msdb trouxer um produto diferente.
+      return sw && !/microsoft sql server|backup ?exec|veritas|symantec/i.test(sw) ? sw : "Backup Exec";
     case 2:
       return "Disco (nativo)";
     case 5:

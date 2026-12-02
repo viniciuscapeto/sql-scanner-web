@@ -27,6 +27,9 @@ export interface ScanParams {
   force?: boolean;
 }
 
+/** Quantos bancos analisar ao mesmo tempo na etapa por banco (cada um abre a sua conexão). */
+const DB_CONCURRENCY = 6;
+
 export class ScanInProgressError extends Error {}
 export class ScanConnectionError extends Error {}
 
@@ -130,17 +133,20 @@ export async function runScan(params: ScanParams): Promise<ScanResult> {
     }
 
     // Cada coleta falha sozinha: sem permissão em msdb, por exemplo, só a integridade some.
-    async function step(label: string, fn: () => Promise<void>) {
-      try {
-        await fn();
-      } catch (e) {
-        result.errors.push(`${label}: ${(e as Error).message}`);
-      }
+    // As coletas do servidor são independentes (cada uma grava no seu campo): `step` só
+    // dispara a consulta e as várias rodam ao mesmo tempo no pool; o Promise.all abaixo espera todas.
+    const steps: Promise<void>[] = [];
+    function step(label: string, fn: () => Promise<void>) {
+      steps.push(
+        fn().catch((e) => {
+          result.errors.push(`${label}: ${(e as Error).message}`);
+        })
+      );
     }
 
     let dbsToScan: string[] = [];
     try {
-      await step("Informações do servidor", async () => {
+      step("Informações do servidor", async () => {
         const r = await pool.request().query(SERVER_INFO_SQL);
         const row = r.recordset[0];
         if (!row) return;
@@ -153,7 +159,7 @@ export async function runScan(params: ScanParams): Promise<ScanResult> {
         };
       });
 
-      await step("Queries lentas", async () => {
+      step("Queries lentas", async () => {
         const req = withDbParams(pool.request(), selectedDbs).input("top", RULES.scan.topSlowQueries);
         const r = await req.query(slowQueriesSql(dbInFilter("DB_NAME(pa.dbid)", selectedDbs)));
         for (const row of r.recordset) {
@@ -173,7 +179,7 @@ export async function runScan(params: ScanParams): Promise<ScanResult> {
         }
       });
 
-      await step("Índices ausentes", async () => {
+      step("Índices ausentes", async () => {
         const req = withDbParams(pool.request(), selectedDbs).input("top", RULES.scan.topMissingIndexes);
         const r = await req.query(missingIndexesSql(dbInFilter("DB_NAME(mid.database_id)", selectedDbs)));
         for (const row of r.recordset) {
@@ -200,7 +206,7 @@ export async function runScan(params: ScanParams): Promise<ScanResult> {
         }
       });
 
-      await step("Tamanho dos bancos", async () => {
+      step("Tamanho dos bancos", async () => {
         const r = await pool.request().query(DB_SIZE_SQL);
         for (const row of r.recordset) {
           if (!filterDb(row.database_name)) continue;
@@ -213,7 +219,7 @@ export async function runScan(params: ScanParams): Promise<ScanResult> {
         }
       });
 
-      await step("Conexões", async () => {
+      step("Conexões", async () => {
         const r = await pool.request().query(CONNECTIONS_SQL);
         for (const row of r.recordset) {
           if (!filterDb(row.database_name)) continue;
@@ -234,7 +240,7 @@ export async function runScan(params: ScanParams): Promise<ScanResult> {
         }
       });
 
-      await step("Integridade", async () => {
+      step("Integridade", async () => {
         const r = await pool.request().query(INTEGRITY_SQL);
         for (const row of r.recordset) {
           if (!filterDb(row.database_name)) continue;
@@ -258,7 +264,7 @@ export async function runScan(params: ScanParams): Promise<ScanResult> {
         }
       });
 
-      await step("Backups", async () => {
+      step("Backups", async () => {
         const r = await pool.request().query(BACKUPS_SQL);
         for (const row of r.recordset) {
           if (!filterDb(row.database_name)) continue;
@@ -281,7 +287,7 @@ export async function runScan(params: ScanParams): Promise<ScanResult> {
         }
       });
 
-      await step("Lista de bancos", async () => {
+      step("Lista de bancos", async () => {
         const r = await pool.request().query(DATABASE_STATES_SQL);
         for (const row of r.recordset) {
           const name = row.name as string;
@@ -295,6 +301,8 @@ export async function runScan(params: ScanParams): Promise<ScanResult> {
           }
         }
       });
+
+      await Promise.all(steps);
     } finally {
       await pool.close();
     }
@@ -303,43 +311,58 @@ export async function runScan(params: ScanParams): Promise<ScanResult> {
       dbsToScan = selectedDbs;
     }
 
-    for (const db of dbsToScan) {
-      try {
-        const dbPool = await getConnection({ ...conn, database: db });
+    // Análise por banco: vários bancos ao mesmo tempo (limite pra não pesar no servidor) e,
+    // dentro de cada banco, as duas consultas em paralelo. O resultado é montado depois na
+    // ordem original da lista, pra saída não depender de quem terminou primeiro.
+    type DbOut = { tables?: ScanResult["table_space"][string]; unused?: ScanResult["unused_indexes"]; error?: string };
+    const perDb: DbOut[] = new Array(dbsToScan.length);
+    let next = 0;
+    async function worker() {
+      while (next < dbsToScan.length) {
+        const idx = next++;
+        const db = dbsToScan[idx];
         try {
-          const tableSpace = await dbPool.request().query(TABLE_SPACE_SQL);
-          result.table_space[db] = tableSpace.recordset.map((row) => ({
-            table_name: row.table_name,
-            row_count: safeInt(row.row_count),
-            total_mb: safeFloat(row.total_mb),
-            used_mb: safeFloat(row.used_mb),
-            data_mb: safeFloat(row.data_mb),
-          }));
-
-          const unused = await dbPool
-            .request()
-            .input("top", RULES.scan.topUnusedIndexesPerDb)
-            .query(UNUSED_INDEXES_SQL);
-          for (const row of unused.recordset) {
-            result.unused_indexes.push({
-              database_name: db,
-              table_name: row.table_name,
-              index_name: row.index_name,
-              type_desc: row.type_desc,
-              user_seeks: safeInt(row.user_seeks),
-              user_scans: safeInt(row.user_scans),
-              user_lookups: safeInt(row.user_lookups),
-              user_updates: safeInt(row.user_updates),
-              index_size_mb: safeFloat(row.index_size_mb),
-            });
+          const dbPool = await getConnection({ ...conn, database: db });
+          try {
+            const [tableSpace, unused] = await Promise.all([
+              dbPool.request().query(TABLE_SPACE_SQL),
+              dbPool.request().input("top", RULES.scan.topUnusedIndexesPerDb).query(UNUSED_INDEXES_SQL),
+            ]);
+            perDb[idx] = {
+              tables: tableSpace.recordset.map((row) => ({
+                table_name: row.table_name,
+                row_count: safeInt(row.row_count),
+                total_mb: safeFloat(row.total_mb),
+                used_mb: safeFloat(row.used_mb),
+                data_mb: safeFloat(row.data_mb),
+              })),
+              unused: unused.recordset.map((row) => ({
+                database_name: db,
+                table_name: row.table_name,
+                index_name: row.index_name,
+                type_desc: row.type_desc,
+                user_seeks: safeInt(row.user_seeks),
+                user_scans: safeInt(row.user_scans),
+                user_lookups: safeInt(row.user_lookups),
+                user_updates: safeInt(row.user_updates),
+                index_size_mb: safeFloat(row.index_size_mb),
+              })),
+            };
+          } finally {
+            await dbPool.close();
           }
-        } finally {
-          await dbPool.close();
+        } catch (e) {
+          perDb[idx] = { error: `Banco '${db}': ${(e as Error).message}` };
         }
-      } catch (e) {
-        result.errors.push(`Banco '${db}': ${(e as Error).message}`);
       }
     }
+    await Promise.all(Array.from({ length: Math.min(DB_CONCURRENCY, dbsToScan.length) }, worker));
+    dbsToScan.forEach((db, i) => {
+      const o = perDb[i];
+      if (o.error) result.errors.push(o.error);
+      if (o.tables) result.table_space[db] = o.tables;
+      if (o.unused) result.unused_indexes.push(...o.unused);
+    });
 
     saveScan(result, server);
     // Resultado com erro não vai pro cache: quem clicar de novo quer uma nova tentativa.

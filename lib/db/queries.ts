@@ -147,8 +147,15 @@ WHERE d.database_id > 4
 ORDER BY suspect_pages DESC, d.name;
 `;
 
-/** Último backup de um tipo (D = Full, I = Diferencial, L = Log), com colunas prefixadas. */
-function lastBackupApply(type: "D" | "I" | "L", p: string): string {
+/**
+ * Sexta-feira sem depender de SET DATEFIRST/idioma: 05/01/1900 foi uma sexta.
+ * O Backup Exec grava o incremental diário como type = 'D' no msdb, então só o 'D'
+ * iniciado na sexta é o Full semanal; nos outros dias é o incremental.
+ */
+const IS_FRIDAY = `DATEDIFF(day, '19000105', b.backup_start_date) % 7 = 0`;
+
+/** Último backup que atende à condição, com colunas prefixadas. */
+function lastBackupApply(cond: string, p: string): string {
   return `
 OUTER APPLY (
     SELECT TOP (1)
@@ -164,12 +171,12 @@ OUTER APPLY (
     LEFT JOIN msdb.dbo.backupmediafamily mf
            ON mf.media_set_id = b.media_set_id AND mf.family_sequence_number = 1
     LEFT JOIN msdb.dbo.backupmediaset ms ON ms.media_set_id = b.media_set_id
-    WHERE b.database_name = d.name AND b.type = '${type}'
+    WHERE b.database_name = d.name AND (${cond})
     ORDER BY b.backup_finish_date DESC
 ) ${p}`;
 }
 
-/** Último Full/Diferencial/Log de cada banco (menos tempdb e snapshots). Inclui backups do Backup Exec (VDI). */
+/** Último Full (sexta) / Incremental / Log de cada banco (menos tempdb e snapshots). Inclui backups do Backup Exec (VDI). */
 export const BACKUPS_SQL = `
 SELECT
     d.name                                              AS database_name,
@@ -178,9 +185,9 @@ SELECT
     CASE WHEN d.database_id <= 4 THEN 1 ELSE 0 END      AS is_system,
     f.*, i.*, l.*
 FROM sys.databases d
-${lastBackupApply("D", "f")}
-${lastBackupApply("I", "i")}
-${lastBackupApply("L", "l")}
+${lastBackupApply(`b.type = 'D' AND ${IS_FRIDAY}`, "f")}
+${lastBackupApply(`b.type = 'I' OR (b.type = 'D' AND NOT (${IS_FRIDAY}))`, "i")}
+${lastBackupApply(`b.type = 'L'`, "l")}
 WHERE d.database_id <> 2
   AND d.source_database_id IS NULL
 ORDER BY d.name;

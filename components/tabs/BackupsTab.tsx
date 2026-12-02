@@ -1,12 +1,13 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { AlertTriangle, CheckCircle2, DatabaseBackup, History, Info, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Database, DatabaseBackup, History, Info, Loader2, Mail, XCircle } from "lucide-react";
 import DataTable, { type Column } from "@/components/DataTable";
 import Badge from "@/components/Badge";
 import type { BackupInfo, BackupRow } from "@/lib/types";
 import { RULES, fmtAge, fmtServerDate } from "@/lib/rules";
 import { fmtDec } from "@/lib/format";
+import OracleDumps, { type OracleSummary } from "./OracleDumps";
 
 type Sev = BackupRow["severity"];
 type Filter = Sev | "all";
@@ -84,7 +85,9 @@ function BackupCell({
 
 function historySql(db: string): string {
   return `SELECT TOP 30
-       CASE b.type WHEN 'D' THEN 'Full' WHEN 'I' THEN 'Diferencial' WHEN 'L' THEN 'Log' ELSE b.type END AS tipo,
+       CASE WHEN b.type = 'D' AND DATEDIFF(day, '19000105', b.backup_start_date) % 7 = 0 THEN 'Full'
+            WHEN b.type IN ('D', 'I') THEN 'Incremental'
+            WHEN b.type = 'L' THEN 'Log' ELSE b.type END AS tipo,
        b.backup_start_date, b.backup_finish_date,
        CAST(b.backup_size / 1048576.0 AS decimal(18,1)) AS tamanho_mb,
        b.is_copy_only, mf.device_type, mf.physical_device_name, b.user_name
@@ -125,6 +128,55 @@ function StatTile({
   );
 }
 
+/** Cartão de resumo por tecnologia no topo da aba; clicar rola até a seção dela. */
+function EngineCard({
+  icon,
+  title,
+  subtitle,
+  summary,
+  onClick,
+}: {
+  icon: ReactNode;
+  title: string;
+  subtitle: string;
+  summary: OracleSummary | null;
+  onClick: () => void;
+}) {
+  const worst: Sev | null =
+    !summary || "error" in summary ? null : summary.critical ? "critical" : summary.warn ? "warn" : "ok";
+  const border = worst === "critical" ? "border-l-critical" : worst === "warn" ? "border-l-warn" : worst === "ok" ? "border-l-ok" : "border-l-border";
+  return (
+    <button
+      onClick={onClick}
+      className={`flex items-center gap-3 border border-l-4 border-border bg-panel-2 p-3 text-left transition-colors hover:bg-panel ${border}`}
+    >
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-accent/10 text-accent">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-display text-base font-bold uppercase tracking-wide">{title}</span>
+        <span className="block text-[11px] text-muted">{subtitle}</span>
+      </span>
+      <span className="shrink-0 text-right text-xs">
+        {!summary ? (
+          <span className="inline-flex items-center gap-1 text-muted">
+            <Loader2 size={12} className="animate-spin" /> lendo…
+          </span>
+        ) : "error" in summary ? (
+          <span className="text-warn">indisponível</span>
+        ) : (
+          <>
+            <span className="block font-semibold tabular-nums">{summary.total} banco(s)</span>
+            <span className="block tabular-nums">
+              <span className="text-ok">{summary.ok} ok</span>
+              {summary.warn > 0 && <span className="text-warn"> · {summary.warn} alerta</span>}
+              {summary.critical > 0 && <span className="text-critical"> · {summary.critical} crítico</span>}
+            </span>
+          </>
+        )}
+      </span>
+    </button>
+  );
+}
+
 export default function BackupsTab({
   rows,
   onShowQuery,
@@ -133,11 +185,15 @@ export default function BackupsTab({
   onShowQuery: (title: ReactNode, text: string) => void;
 }) {
   const [filter, setFilter] = useState<Filter>("all");
+  const [oracleSummary, setOracleSummary] = useState<OracleSummary | null>(null);
 
   if (!rows) {
     return (
-      <div className="flex h-full items-center justify-center text-center text-sm text-muted">
-        Esta varredura foi gravada antes da aba Backups. Rode uma nova varredura para ver os backups.
+      <div className="flex flex-col gap-6">
+        <div className="py-6 text-center text-sm text-muted">
+          Esta varredura foi gravada antes da aba Backups. Rode uma nova varredura para ver os backups do SQL Server.
+        </div>
+        <OracleDumps onShowQuery={onShowQuery} />
       </div>
     );
   }
@@ -172,7 +228,7 @@ export default function BackupsTab({
     },
     {
       key: "diff",
-      header: "Diferencial",
+      header: "Incremental",
       sortValue: (r) => r.diff?.age_hours ?? Infinity,
       render: (r) => <BackupCell b={r.diff} warnHours={b.dailyMaxAgeHours} emptyLabel="—" emptySev="neutral" />,
     },
@@ -190,6 +246,7 @@ export default function BackupsTab({
     {
       key: "tool",
       header: "Ferramenta",
+      width: 160,
       sortValue: (r) => r.full?.tool ?? "",
       render: (r) =>
         r.full ? (
@@ -230,8 +287,30 @@ export default function BackupsTab({
           <DatabaseBackup size={18} className="text-accent" /> Backups
         </div>
         <p className="mt-0.5 text-[11px] text-muted">
-          Último backup de cada banco, lido do histórico do servidor (msdb) — inclui os jobs do Backup Exec.
+          SQL Server (histórico do msdb, inclui os jobs do Backup Exec) e Oracle (dumps diários lidos do e-mail).
         </p>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <EngineCard
+          icon={<Database size={18} />}
+          title="SQL Server"
+          subtitle="msdb · Backup Exec"
+          summary={{ total: rows.length, ok: count("ok"), warn: count("warn"), critical: count("critical") }}
+          onClick={() => document.getElementById("bk-sqlserver")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+        />
+        <EngineCard
+          icon={<Mail size={18} />}
+          title="Oracle"
+          subtitle="Data Pump · e-mail diário"
+          summary={oracleSummary}
+          onClick={() => document.getElementById("bk-oracle")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+        />
+      </div>
+
+      <div id="bk-sqlserver" className="flex scroll-mt-4 items-center gap-2 border-t border-border pt-4 font-display text-base font-bold uppercase tracking-wide">
+        <Database size={16} className="text-accent" /> SQL Server{" "}
+        <span className="font-normal normal-case text-muted">· backups pelo msdb</span>
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -281,6 +360,10 @@ export default function BackupsTab({
         />
       </div>
 
+      <div id="bk-oracle" className="scroll-mt-4 border-t border-border pt-4">
+        <OracleDumps onShowQuery={onShowQuery} onSummary={setOracleSummary} />
+      </div>
+
       <details className="group rounded-lg border border-border bg-panel-2 px-4 py-3 text-xs text-muted">
         <summary className="flex cursor-pointer select-none items-center gap-1.5 font-semibold text-fg">
           <Info size={13} className="text-accent" /> Como a situação é calculada
@@ -292,8 +375,8 @@ export default function BackupsTab({
           </li>
           <li>
             <span className="text-warn">Alerta</span>: Full semanal (sexta) passou de 7 dias; nenhum backup do dia —
-            Full, Diferencial ou Log — há mais de {b.dailyMaxAgeHours} h (o incremental diário do Backup Exec aparece
-            como Log nos bancos em recovery FULL); ou, em recovery FULL/BULK_LOGGED, sem backup de log há mais de{" "}
+            Full, Incremental ou Log — há mais de {b.dailyMaxAgeHours} h (só conta como Full o backup iniciado na sexta;
+            nos outros dias é o incremental do Backup Exec); ou, em recovery FULL/BULK_LOGGED, sem backup de log há mais de{" "}
             {b.logMaxAgeHours} h (ou nunca).
           </li>
           <li>

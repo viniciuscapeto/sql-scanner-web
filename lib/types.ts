@@ -99,6 +99,34 @@ export interface BackupInfo {
   device: string;
 }
 
+/** Um export Data Pump (expdp) do Oracle, lido do log anexado no e-mail diário. */
+export interface OracleDump {
+  /** Recebimento do e-mail, horário local do PC (ISO sem fuso). */
+  received_at: string;
+  age_hours: number;
+  /** "Total estimation using BLOCKS method" do log, em GB. */
+  size_gb: number | null;
+  duration_sec: number | null;
+  ok: boolean;
+  /** Ex.: "successfully completed", "completed with 1 error(s)", "não terminou". */
+  job_status: string;
+  /** Erros ORA-/OSD- relevantes (sem os ignorados, como o ORA-39139). */
+  errors: string[];
+  dump_files: string[];
+  file_name: string;
+  /** Quantos logs menores do mesmo banco/dia foram descartados (servidores antigos). */
+  discarded: number;
+}
+
+export interface OracleDumpRow {
+  bank: string;
+  last: OracleDump | null;
+  history: OracleDump[];
+  issues: string[];
+  severity: "critical" | "warn" | "ok";
+  status: string;
+}
+
 export interface BackupRow {
   database_name: string;
   state_desc: string;

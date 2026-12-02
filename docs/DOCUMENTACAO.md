@@ -493,7 +493,9 @@ Mesmo assim, **conecte com um login só-leitura** (`db_datareader`): o validador
 
 **De onde vem:** `msdb.dbo.backupset` + `backupmediafamily` + `backupmediaset` do próprio servidor (consulta `BACKUPS_SQL`). O SQL Server registra ali **todo** backup, inclusive os do Veritas Backup Exec, que aparecem como dispositivo virtual (VDI, `device_type = 7`). Por isso não é preciso acessar o banco do Backup Exec (BEDB). Precisa de leitura no `msdb`. Sem ela, só esta coleta falha ("Backups: …" nos erros).
 
-**O que mostra:** por banco, o último **Full**, **Diferencial** e **Log** (data, idade, tamanho, duração, destino e ferramenta no tooltip), com selo `copy-only` quando for o caso. Diferente das outras coletas, inclui `master`, `model` e `msdb` (marcados "sistema"), porque o backup deles importa. Ficam de fora só o `tempdb` e os snapshots.
+**Full x Incremental:** o Backup Exec grava o incremental diário no msdb como `type = 'D'` (o mesmo código do Full). Por isso só conta como **Full** o `'D'` que **começou numa sexta** (dia da rotina semanal); o `'D'` dos outros dias e o `'I'` entram na coluna **Incremental**. A sexta é calculada sem depender de `SET DATEFIRST` (`DATEDIFF(day, '19000105', data) % 7 = 0`). Um Full manual fora da sexta aparece como Incremental. A ferramenta VDI aparece como **Backup Exec**.
+
+**O que mostra:** no topo, um cartão de resumo para **SQL Server** e outro para **Oracle** (clicar rola até a seção). Por banco SQL Server, o último **Full**, **Incremental** e **Log** (data, idade, tamanho, duração, destino e ferramenta no tooltip), com selo `copy-only` quando for o caso. Diferente das outras coletas, inclui `master`, `model` e `msdb` (marcados "sistema"), porque o backup deles importa. Ficam de fora só o `tempdb` e os snapshots.
 
 **Diagnóstico (em ordem de gravidade):**
 
@@ -508,6 +510,18 @@ Mesmo assim, **conecte com um login só-leitura** (`db_datareader`): o validador
 | 6 | Recovery FULL/BULK_LOGGED, último log há **mais de 26 h** | Último backup de log há N h | alerta |
 
 As idades usam o relógio do servidor (`GETDATE()`). Para bancos com problema, a aba mostra uma consulta das últimas 30 entradas do histórico de backup para rodar no SSMS.
+
+#### Oracle (dumps diários por e-mail)
+
+**De onde vem:** `lib/oracle/dumps.ts` via `GET /api/oracle-dumps` (`?refresh=1` força nova leitura; cache de 5 min). Os servidores Oracle mandam um e-mail por export (~01h, de `monitoracao_DATAPUMP`, assunto `Datapump <Banco> - Longos`) com o `.log` do `expdp` anexado. O app lê a pasta **"Arquivos de LOG diários"** dos últimos 8 dias pelo **Outlook clássico aberto no PC** (automação COM via PowerShell). O Outlook novo não tem automação: sem o clássico aberto a seção mostra o erro.
+
+**Regras:**
+- A situação vem **do log**, não do e-mail: o corpo diz "Execucao do export OK" até quando o export falha (ex.: `ORA-19502 write error`).
+- Quando chegam 2 logs do mesmo banco no mesmo dia, vale o de **maior** `Total estimation using BLOCKS method`. Os menores são de servidores antigos que ainda fazem dump; ficam como "log menor descartado".
+- `ORA-39139` (Data Pump não exporta objeto XMLSchema do schema de exemplo OE) aparece em todo export e é ignorado. Qualquer outro `ORA-`/`OSD-`/`UDE-`, job "stopped due to fatal error" ou log sem a linha de fim do job = **crítico**.
+- Sem export há mais de **26 h** = alerta; mais de **50 h** = crítico.
+
+Clicar no banco mostra o histórico de 8 dias (tamanho, duração, fim do job e erros) e os arquivos `.dmp` do último dump.
 
 ---
 
@@ -532,7 +546,10 @@ Todas em `lib/rules.ts` (`RULES`).
 | Banco grande | ≥ 10.240 MB (10 GB) | sugestão de espaço |
 | Log pesado | log > dados **e** log ≥ 1.024 MB | sugestão de espaço |
 | CHECKDB atrasado | > 7 dias | integridade |
-| Backup diário (Full, Diferencial ou Log) | > 26 h = alerta | backups |
+| Backup diário (Full, Incremental ou Log) | > 26 h = alerta | backups |
+| Full | só o backup `'D'` iniciado na sexta | backups |
+| Dump Oracle | > 26 h = alerta; > 50 h ou erro no log = crítico; 2 logs no dia → vale o maior | backups (Oracle) |
+| Varredura por banco | 6 bancos em paralelo (`DB_CONCURRENCY`) | scan |
 | Full atrasado (semanal) | > 7 dias + 2 h = alerta; > 8 dias = crítico | backups |
 | Backup de log (recovery FULL/BULK_LOGGED) | > 26 h ou nunca = alerta | backups |
 | Monitor ao vivo | a cada 4 s | live |
