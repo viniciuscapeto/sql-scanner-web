@@ -43,8 +43,31 @@ import { useTheme } from "@/hooks/useTheme";
 import type { ConnFormValues, ScanResult, TabKey } from "@/lib/types";
 import { summarizeScan, uptimeDays } from "@/lib/rules";
 
-/** Última varredura salva no histórico — reaberta ao carregar a página para não precisar varrer de novo. */
+/**
+ * Marca (no sessionStorage) que esta aba já tem varredura carregada. Sobrevive ao F5, mas some
+ * ao fechar a aba: a primeira abertura começa vazia e um recarregamento reabre a última varredura.
+ */
+const SESSION_KEY = "sql-scanner-tem-varredura";
+
+function markSessionHasScan() {
+  try {
+    sessionStorage.setItem(SESSION_KEY, "1");
+  } catch {
+    // sessionStorage indisponível — só não reabre no F5
+  }
+}
+
+function sessionHasScan(): boolean {
+  try {
+    return sessionStorage.getItem(SESSION_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Última varredura salva no histórico — reaberta no F5 para não precisar varrer de novo. */
 async function requestLatestScan(): Promise<ScanResult | null> {
+  if (!sessionHasScan()) return null;
   const list = await fetch("/api/history").then((r) => r.json());
   const id = list?.ok ? list.scans?.[0]?.id : undefined;
   if (id == null) return null;
@@ -149,6 +172,7 @@ export default function Home() {
         return;
       }
       setResult(data);
+      markSessionHasScan();
       setActiveTab("overview");
       if (data.errors?.length) {
         showToast(`Varredura concluída com ${data.errors.length} erro(s).`, true, AlertTriangle);
@@ -175,6 +199,11 @@ export default function Home() {
     a.download = `scan_${result.scanned_at.replace(/[/:]/g, "-").replace(" ", "_")}.json`;
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  function openFromHistory(r: ScanResult) {
+    setResult(r);
+    markSessionHasScan();
   }
 
   function showQuery(title: ReactNode, text: string) {
@@ -265,7 +294,7 @@ export default function Home() {
             {scanning && <ScanningOverlay />}
             <div className="flex-1 overflow-auto p-4">
               {activeTab === "live" && <LiveMonitorTab conn={conn} onShowQuery={showQuery} />}
-              {activeTab === "history" && <HistoryTab onOpenScan={setResult} showToast={showToast} theme={theme} />}
+              {activeTab === "history" && <HistoryTab onOpenScan={openFromHistory}showToast={showToast} theme={theme} />}
               {activeTab === "chat" && <ChatTab conn={conn} databases={databases} result={result} />}
               {!independeDaVarredura && !result && (
                 <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-muted">
